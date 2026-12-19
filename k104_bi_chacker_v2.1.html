@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>燒機紀錄分析 v2 · 溫度採集器</title>
+<style>
+:root{color-scheme:light;--bg:#f4f6f8;--panel:#fff;--ink:#191919;--muted:#666;--line:#e7e7e7;--axis:#c2c2c2;--blue:#175cd3;
+--good:#0aac23;--crit:#dc3c3d;--warnbg:#fffaeb;--warnink:#7a2e0e;
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,"Segoe UI","Microsoft JhengHei",sans-serif}
+header.top{background:#101828;color:#fff;padding:18px max(20px,calc((100% - 1360px)/2));display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+header.top h1{font-size:21px;margin:0 0 2px}header.top p{margin:0;color:#d0d5dd;font-size:13px}.ver{color:#98a2b3;font-size:12px}
+.wrap{max-width:1360px;margin:16px auto;padding:0 20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.panel h2{font-size:15px;margin:0 0 10px}.panel h3{font-size:14px;margin:14px 0 8px}
+.drop{border:2px dashed #98a2b3;border-radius:10px;padding:14px;text-align:center;cursor:pointer;background:#fff}
+.drop.drag{border-color:var(--blue);background:#eff8ff}.drop small{display:block;color:var(--muted)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.btn,select,input[type=text],input[type=number],input[type=date]{border:1px solid #d0d5dd;border-radius:7px;padding:7px 11px;background:#fff;color:var(--ink);font:inherit}
+.btn{cursor:pointer}.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}.btn.danger{color:var(--crit)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:4px 9px;font-size:12px}
+.hint{color:var(--muted);font-size:12px}.chk{display:inline-flex;gap:5px;align-items:center;font-size:13px}
+.filterbar{position:sticky;top:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;box-shadow:0 2px 6px rgba(16,24,40,.05)}
+.filterbar label{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+.filterbar .sensor{font-weight:600;color:var(--ink)}.filterbar .sensor select{border-color:var(--blue);font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card .label{color:var(--muted);font-size:12px}.card .value{font-size:23px;font-weight:700;margin-top:2px}.card .sub{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-top:6px}
+.tabs button{border:0;background:none;padding:9px 13px;font:inherit;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.tabs button.on{color:var(--ink);font-weight:650;border-bottom-color:var(--blue)}
+.empty{color:var(--muted);text-align:center;padding:22px}
+.tablewrap{overflow-x:auto;max-width:100%}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;border-bottom:1px solid var(--line);padding:7px 8px;vertical-align:top;font-size:13px}
+th{font-size:12px;color:var(--muted);font-weight:600;background:#f9fafb;white-space:nowrap}
+th.sort{cursor:pointer}th.sort:hover{color:var(--ink)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover td{background:#f5f8ff}
+.pill{border-radius:99px;padding:1px 8px;font-weight:700;font-size:12px;display:inline-block;white-space:nowrap}
+.pass{background:#ecfdf3;color:#067647}.fail{background:#fef3f2;color:#b42318}.unk{background:#f2f4f7;color:#475467}
+.flag{background:#fffaeb;color:#b54708}.code{background:#f2f4f7;color:#344054;font-family:ui-monospace,Consolas,monospace}
+.alert{border-left:3px solid #f79009;background:var(--warnbg);padding:9px 12px;color:var(--warnink);border-radius:4px;margin:8px 0;font-size:13px}
+.note{border-left:3px solid var(--axis);background:#f9fafb;padding:8px 12px;color:#475467;border-radius:4px;margin:8px 0;font-size:12px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:14px}
+.runlist{max-height:430px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px}
+.runlist label{display:flex;gap:6px;align-items:flex-start;padding:4px 4px;border-radius:5px;font-size:12px;cursor:pointer}
+.runlist label:hover{background:#f5f8ff}
+.key{display:inline-block;width:16px;height:4px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+.legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
+.chart{display:block;width:100%;height:auto;touch-action:none}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 16px;font-size:13px}
+.kv div{padding:4px 0;border-bottom:1px dashed var(--line);overflow-wrap:anywhere}.kv b{color:var(--muted);font-weight:500;margin-right:6px}
+.src{color:#98a2b3;font-size:11px;margin-left:4px}
+.bars .bar{display:grid;grid-template-columns:minmax(120px,220px) 1fr 90px;gap:8px;align-items:center;padding:3px 0;font-size:13px}
+.bars .track{height:10px;background:transparent}.bars .fillb{height:10px;border-radius:0 4px 4px 0;background:var(--s1)}
+.bars .lab{overflow-wrap:anywhere}
+.mat td{text-align:center;font-variant-numeric:tabular-nums;min-width:62px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);border-radius:7px;padding:4px 8px;background:#f9fafb;font-size:12px;cursor:pointer}
+.chip:hover{border-color:var(--blue)}
+.tip{position:fixed;z-index:50;background:#fff;border:1px solid rgba(11,11,11,.12);border-radius:8px;box-shadow:0 6px 18px rgba(16,24,40,.14);padding:8px 10px;font-size:12px;pointer-events:none;max-width:360px}
+.tip .h{font-weight:700;margin-bottom:3px}.tip .r{display:flex;gap:6px;align-items:center;white-space:nowrap}.tip .r b{font-variant-numeric:tabular-nums}.tip .r span{color:var(--muted)}
+details summary{cursor:pointer;color:var(--blue);font-size:13px}
+.footer{color:var(--muted);font-size:12px;padding:10px 2px 28px}
+.card.alarm{border-color:#fda29b;background:#fffbfa}.card.alarm .label{color:#b42318;font-weight:650}.card[data-sel]{cursor:pointer}.card[data-sel]:hover{border-color:var(--blue)}.red{color:#b42318!important;font-weight:650}.kpihead{grid-column:1/-1;font-size:13px;font-weight:650;color:var(--muted);margin:2px 0 -2px}tr.alarm td{color:#b42318}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}.bars .bar{grid-template-columns:1fr 1fr 70px}}
+</style></head>
+<body>
+<header class="top"><div><h1>燒機紀錄分析 · 溫度採集器</h1></div><span class="ver" id="ver"></span></header>
+<main class="wrap">
+<section class="panel">
+ <div class="drop" id="drop" role="button" tabindex="0"><strong>拖放 LOG/TXT 檔案或資料夾到這裡</strong><small>檔案只在本機瀏覽器解析，不會上傳。重複的「序號＋開始時間」會自動略過。</small></div>
+ <div class="toolbar">
+  <button class="btn primary" id="bFiles">匯入檔案</button><button class="btn" id="bFolder">匯入資料夾</button>
+  <span class="hint">｜採集庫</span>
+  <button class="btn" id="bDbExport">匯出採集庫 JSON</button><button class="btn" id="bDbImport">匯入採集庫 JSON</button>
+  <label class="chk" title="解析結果（不含原始文字）保存在此瀏覽器的 IndexedDB，下次開啟自動載入"><input type="checkbox" id="persist"> 保存在此瀏覽器</label>
+  <button class="btn danger" id="bClear">清空採集庫</button>
+  <span class="hint">｜匯出（依目前篩選）</span>
+  <button class="btn" id="bCsvRuns">溫度指標 CSV</button><button class="btn" id="bCsvSamples">全部溫度取樣 CSV</button><button class="btn" id="bCsvOther">其他測項 CSV</button>
+ </div>
+ <div class="hint" id="filemsg" style="margin-top:6px">尚未匯入紀錄</div>
+</section>
+<section class="filterbar" id="filterbar">
+ <label class="sensor">分析項目 <select id="fSensor"></select></label>
+ <label>序號 <select id="fSerialSel"><option value="ALL">全部</option></select></label>
+ <label><input type="text" id="fSerial" list="serialList" placeholder="輸入部分序號" style="width:150px"><datalist id="serialList"></datalist></label>
+ <label class="chk"><input type="checkbox" id="fPass" checked>PASS</label><label class="chk"><input type="checkbox" id="fFail" checked>FAIL</label><label class="chk"><input type="checkbox" id="fUnk" checked>未判定</label>
+ <label>型號/SKU <select id="fModel"><option value="ALL">全部</option></select></label>
+ <label>失敗代碼 <select id="fCode"><option value="ALL">全部</option></select></label>
+ <label>開始日期 <input type="date" id="fFrom"> ~ <input type="date" id="fTo"></label>
+ <button class="btn sm" id="fReset">重設篩選</button>
+ <span class="hint" id="fCount"></span>
+</section>
+<section class="cards" id="kpis"></section>
+<nav class="tabs" id="tabs">
+ <button data-tab="temp" class="on">項目分析</button><button data-tab="overlay">曲線疊圖</button><button data-tab="run">單筆詳細</button><button data-tab="unit">設備歷程</button><button data-tab="fail">失敗統計</button><button data-tab="other">其他測項</button><button data-tab="import">採集紀錄</button><button data-tab="settings">設定與判讀規則</button>
+</nav>
+<section id="view"></section>
+<div class="footer">解析器依 NCS-K104 / NGF110 BI LOG 格式撰寫。畫面數值皆來自 LOG 明文或由明文直接計算，計算方式見「設定與判讀規則」。請以原始 LOG 為最終依據。</div>
+</main>
+<div class="tip" id="tip" hidden></div>
+<input id="files" type="file" accept=".txt,.log,text/plain" multiple hidden>
+<input id="folder" type="file" webkitdirectory directory multiple hidden>
+<input id="dbfile" type="file" accept=".json,application/json" hidden>
+
+<script id="parser">
+/* ===== 解析器：純函式，不碰 DOM。只取 LOG 明文，每個欄位記錄來源 ===== */
+const BI=(function(){
+const VERSION='2.1.0';
+const TSL=/^(20\d{2}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*$/;
+const SEP=/^={20,}\s*$/;
+function compact(s){const m=/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec((s||'').trim());return m?`${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}`:null}
+function ms(s){if(!s)return NaN;return new Date(s.replace(' ','T')).getTime()}
+function sensorKey(name){if(/^Board Temperature$/i.test(name))return'board';const m=/^Thermal zone\s+(\d+)$/i.exec(name);if(m)return'zone'+m[1];return name.replace(/\s+/g,'_')}
+function parse(fileName,text){
+ const L=text.split(/\r?\n/),warnings=[],issueMap=new Map();
+ const addIssue=(cat,text,line,extra)=>{const k=cat+'|'+text;if(issueMap.has(k)){const it=issueMap.get(k);if(line&&!it.lines.includes(line))it.lines.push(line);return}issueMap.set(k,{cat,text,lines:line?[line]:[],...(extra||{})})};
+ const r={parserVersion:VERSION,fileName,lineCount:L.length,src:{},warnings};
+ /* Header（檔頭前 7 行固定格式） */
+ const hs=compact(L[2]),he=compact(L[3]),hr=(L[4]||'').trim().toUpperCase();
+ r.header=(hs&&he&&/^(PASS|FAIL)$/.test(hr))?{line1:(L[0]||'').trim(),line2:(L[1]||'').trim(),start:hs,end:he,result:hr,codes:(L[5]||'').split(';').map(x=>x.trim()).filter(Boolean),line6:(L[5]||'').trim(),line7:(L[6]||'').trim()}:null;
+ /* 本文欄位 */
+ const F={customer:/^Customer:\s*(.+)$/,model:/^Model:\s*(.+)$/,sku:/^SKU:\s*(.+)$/,serial:/^Serial Number:\s*(\S+)/,tool:/^Tool Version:\s*(.+)$/,station:/^Test Station:\s*(.+)$/,start:/^Start Test Time:\s*(20\d{2}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})/,planned:/^Test Duration:\s*(\d+)\s*\(s\)/,uboot:/^UBOOT VERSION=(.*)$/,image:/^IMAGE VERSION=(.*)$/,result:/^RESULT:\s*(PASS|FAIL)\b/i,end:/^Test end at\s*(20\d{2}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})/,checkSN:/^Check SN\s+(Pass|Fail)/i};
+ const B={};for(let i=0;i<L.length;i++){const t=L[i].trim();if(!t)continue;for(const k in F){if(B[k])continue;const m=F[k].exec(t);if(m)B[k]={v:m[1].trim(),line:i+1}}}
+ r.body={};r.bodyLines={};for(const k in B){r.body[k]=B[k].v;r.bodyLines[k]=B[k].line}
+ const fm=/(?:^|[\\/])([A-Z0-9]{6,})_(\d{14})_BI_(PASS|FAIL)\.[^\\/]*$/i.exec(fileName);
+ /* 序號 */
+ if(B.serial){r.serial=B.serial.v;r.src.serial=`Serial Number（第 ${B.serial.line} 行）`}else if(fm){r.serial=fm[1].toUpperCase();r.src.serial='檔名'}else r.serial=null;
+ if(B.serial&&fm&&fm[1].toUpperCase()!==B.serial.v.toUpperCase())warnings.push(`檔名序號 ${fm[1]} 與 LOG 序號 ${B.serial.v} 不同`);
+ /* 開始 / 結束 */
+ if(B.start){r.start=B.start.v;r.src.start=`Start Test Time（第 ${B.start.line} 行）`}else if(r.header){r.start=r.header.start;r.src.start='Header 第 3 行'}else r.start=null;
+ if(B.end){r.end=B.end.v;r.src.end=`Test end at（第 ${B.end.line} 行）`}else if(r.header){r.end=r.header.end;r.src.end='Header 第 4 行'}else r.end=null;
+ /* 結果：RESULT 行 > Header 第 5 行 > 檔名；都沒有則未判定，不從全文關鍵字推斷 */
+ const rb=B.result?B.result.v.toUpperCase():null,rh=r.header?r.header.result:null,rf=fm?fm[3].toUpperCase():null;
+ if(rb){r.result=rb;r.src.result=`RESULT（第 ${B.result.line} 行）`}else if(rh){r.result=rh;r.src.result='Header 第 5 行'}else if(rf){r.result=rf;r.src.result='檔名'}else{r.result='UNKNOWN';r.src.result='LOG 無明文結果'}
+ for(const [v,n] of [[rh,'Header 第 5 行'],[rf,'檔名']])if(v&&v!==r.result)warnings.push(`${n}結果 ${v} 與採用結果 ${r.result} 不同`);
+ r.codes=r.header?r.header.codes:[];
+ r.planned=B.planned?+B.planned.v:null;
+ const st=ms(r.start),en=ms(r.end);
+ r.durationH=Number.isFinite(st)&&Number.isFinite(en)&&en>=st?(en-st)/36e5:null;
+ r.completion=r.durationH!=null&&r.planned?r.durationH*3600/r.planned:null;
+ /* 區段：=== 分隔線後接「名稱 [Pass|Fail]」 */
+ const sections=[];let cur=null;
+ for(let i=0;i<L.length;i++){if(!SEP.test(L[i].trim()))continue;if(cur){cur.end=i;sections.push(cur);cur=null}let j=i+1;while(j<L.length&&!L[j].trim())j++;const m=j<L.length?/^(.+?)\s*\[(Pass|Fail)\]\s*$/i.exec(L[j].trim()):null;if(m){cur={title:m[1].trim(),status:m[2].toUpperCase()==='PASS'?'PASS':'FAIL',line:j+1,start:j+1,end:L.length};i=j}}
+ if(cur){cur.end=L.length;sections.push(cur)}
+ r.sections=sections.map(s=>({title:s.title,status:s.status,line:s.line}));
+ const sec=re=>sections.find(s=>re.test(s.title));
+ for(const s of sections)if(s.status==='FAIL')addIssue('區段',`${s.title} [Fail]`,s.line);
+ /* 週期檢查點 */
+ const firstSec=sections.length?sections[0].line-1:L.length,resIdx=B.result?B.result.line-1:-1,scanEnd=Math.min(firstSec,resIdx>=0?resIdx:L.length);
+ const cps=[];let lastCp=-1;
+ for(let i=0;i<scanEnd;i++){const m=TSL.exec(L[i].trim());if(!m)continue;const items=[];let j=i+1;for(;j<scanEnd;j++){const t=/^(.+?)\s*\.{3}\s*(\S+)\s*$/.exec(L[j].trim());if(!t)break;items.push({name:t[1].trim(),raw:t[2],state:/^(OK|PASS)$/i.test(t[2])?'PASS':/^(FAIL|NG)$/i.test(t[2])?'FAIL':t[2]})}if(items.length){cps.push({tm:m[1],line:i+1,items});lastCp=j-1;i=j-1}}
+ r.checkpoints=cps;
+ for(const c of cps)for(const it of c.items)if(it.state!=='PASS')addIssue('週期檢查',`${it.name} ...${it.raw}（${c.tm}）`,c.line);
+ /* 結束訊息：最後一個檢查點之後、RESULT 之前的非空行 */
+ const dashIdx=L.findIndex(x=>/^-{20,}\s*$/.test(x.trim()));
+ const msgFrom=lastCp>=0?lastCp+1:(dashIdx>=0?dashIdx+1:0);r.endMsgs=[];
+ if(resIdx>=0)for(let i=msgFrom;i<resIdx;i++){const t=L[i].trim();if(!t||SEP.test(t)||/^Check SN/i.test(t)||TSL.test(t))continue;r.endMsgs.push({text:t,line:i+1});addIssue('結束訊息',t,i+1)}
+ /* Hardware Monitor：時間戳 + 數值行，行尾 error 為 LOG 的超限標記 */
+ const hw=sec(/^Hardware Monitor/i),samples=[],names={};r.hwMsgs=[];r.hwStatus=hw?hw.status:null;
+ if(hw){let cs=null;for(let i=hw.start;i<hw.end;i++){const t=L[i].trim();if(!t)continue;const m=TSL.exec(t);if(m){cs={tm:m[1],line:i+1,v:{},e:{}};samples.push(cs);continue}const kv=/^([A-Za-z][A-Za-z0-9 _\-()]*?)\s*:\s*(-?\d+(?:\.\d+)?)\s*(error)?\s*$/i.exec(t);if(kv&&cs){const k=sensorKey(kv[1].trim());cs.v[k]=+kv[2];if(kv[3])cs.e[k]=1;names[k]=kv[1].trim();continue}r.hwMsgs.push({text:t,line:i+1});addIssue('HWM 訊息',t,i+1)}}
+ const origin=Number.isFinite(st)?st:(samples.length?ms(samples[0].tm):NaN);
+ r.originSrc=Number.isFinite(st)?'開始時間':(samples.length?'第一筆溫度取樣':'無');
+ for(const s of samples){s.h=Number.isFinite(origin)?(ms(s.tm)-origin)/36e5:null;for(const k in s.e)addIssue('溫度',`${names[k]} = ${s.v[k]} 標記 error（${s.tm}）`,s.line,{sensor:k})}
+ for(const c of cps)c.h=Number.isFinite(origin)?(ms(c.tm)-origin)/36e5:null;
+ r.endH=Number.isFinite(origin)&&Number.isFinite(en)?(en-origin)/36e5:null;
+ r.samples=samples;r.sensorNames=names;
+ /* FIO */
+ const fio=sec(/^FIO/i);r.fio=null;
+ if(fio){const f={status:fio.status,jobs:[],speeds:[]};for(let i=fio.start;i<fio.end;i++){const t=L[i];let m;
+  if(m=/^\s*(read|write|trim)\s*:\s*IOPS=([\d.]+)(k?),\s*BW=([\d.]+)(KiB|MiB|GiB)\/s(?:\s*\(([\d.]+)(kB|MB|GB)\/s\))?/i.exec(t))f.jobs.push({rw:m[1].toLowerCase(),iops:+m[2]*(m[3]?1000:1),bw:+m[4],bwUnit:m[5]+'/s',bwSI:m[6]?+m[6]:null,bwSIUnit:m[7]?m[7]+'/s':null,line:i+1});
+  else if(m=/^\s*clat\s*\((usec|msec|nsec)\):\s*min=\s*([\d.]+),\s*max=\s*([\d.]+),\s*avg=\s*([\d.]+),\s*stdev=\s*([\d.]+)/i.exec(t)){if(!f.clat)f.clat={unit:m[1],min:+m[2],max:+m[3],avg:+m[4],sd:+m[5]}}
+  else if(m=/99\.00th=\[\s*(\d+)\]/.exec(t)){if(f.p99==null)f.p99=+m[1]}
+  else if(m=/^\s*bw\s*\(\s*(KiB|MiB)\/s\):\s*min=\s*(\d+),\s*max=\s*(\d+),.*?avg=\s*([\d.]+),.*?samples=\s*(\d+)/i.exec(t)){if(!f.bwStat)f.bwStat={unit:m[1]+'/s',min:+m[2],max:+m[3],avg:+m[4],samples:+m[5]}}
+  else if(m=/^\s*iops\s*:\s*min=\s*(\d+),\s*max=\s*(\d+),\s*avg=\s*([\d.]+)(?:.*?samples=\s*(\d+))?/i.exec(t)){if(!f.iopsStat)f.iopsStat={min:+m[1],max:+m[2],avg:+m[3],samples:m[4]?+m[4]:null}}
+  else if(m=/terminating on signal\s+(\d+)/i.exec(t))f.signal=+m[1];
+  else if(m=/^fio-([\d.]+)/.exec(t.trim()))f.version=m[1];
+  else if(m=/\butil=([\d.]+)%/.exec(t))f.util=+m[1];
+  else if(m=/^FIO\s+(\w+)\s+Speed:\s*([\d.]+)\s*\[benchmark:\s*([\d.]+)\]\s*\[(\w+)\]/i.exec(t.trim()))f.speeds.push({rw:m[1],v:+m[2],bench:+m[3],status:m[4].toUpperCase(),line:i+1});
+  if(m=/\(groupid=\d+.*?\berr=\s*(\d+)/.exec(t))f.err=+m[1];}
+  r.fio=f;if(f.err)addIssue('FIO',`fio err=${f.err}`,null);for(const s of f.speeds)if(s.status!=='PASS')addIssue('FIO',`FIO ${s.rw} Speed ${s.v} [benchmark ${s.bench}] [${s.status}]`,s.line)}
+ /* Memory (memtester) */
+ const mem=sec(/^Memory/i);r.mem=null;
+ if(mem){const mm={status:mem.status,loops:[],bad:[]};let lp=null;for(let i=mem.start;i<mem.end;i++){const raw=L[i],t=raw.trim();let m;
+  if(m=/^memtester version\s+(\S+)/.exec(t))mm.version=m[1];else if(m=/^want\s+(\d+)MB/.exec(t))mm.wantMB=+m[1];else if(m=/^got\s+(\d+)MB/.exec(t))mm.gotMB=+m[1];
+  else if(m=/^Loop\s+(\d+)(?:\/\d+)?:/.exec(t)){lp={n:+m[1],items:0,ok:0};mm.loops.push(lp)}
+  else if(lp&&/^\s+/.test(raw)&&(m=/^(.+?)\s*:\s*(.+)$/.exec(t))){lp.items++;if(/^ok$/i.test(m[2].trim()))lp.ok++;else mm.bad.push({loop:lp.n,item:m[1].trim(),val:m[2].trim(),line:i+1})}}
+  r.mem=mm;for(const b of mm.bad)addIssue('Memory',`memtester Loop ${b.loop} ${b.item}: ${b.val}`,b.line)}
+ /* CPU */
+ const cpu=sec(/^CPU/i);r.cpu=null;
+ if(cpu){const c={status:cpu.status,msgs:[]};for(let i=cpu.start;i<cpu.end;i++){const t=L[i].trim();let m;if(m=/dispatching hogs:\s*(.+)$/.exec(t))c.hogs=m[1];else if(m=/successful run completed in\s+(\d+)s/.exec(t))c.completedS=+m[1];else if(/\bFAIL\b|\berror\b/i.test(t)&&!/error\s*:\s*0\b/i.test(t)){c.msgs.push({text:t,line:i+1});addIssue('CPU',t,i+1)}}r.cpu=c}
+ /* Network */
+ const net=sec(/^Network/i);r.net=null;
+ if(net){const n={status:net.status,pings:[],links:[],iperf:[],eth:[],checks:[]};let ctx=null,pend=null,ip=null,eth=null;
+  for(let i=net.start;i<net.end;i++){const t=L[i].trim();let m;if(!t)continue;
+   if(m=/^\[(.+?)\s+network status\]$/i.exec(t)){ctx={pair:m[1],line:i+1};n.pings.push(ctx)}
+   else if(m=/^(\d+) packets transmitted,\s*(\d+) (?:packets )?received,.*?([\d.]+)% packet loss/.exec(t)){if(ctx){ctx.tx=+m[1];ctx.rx=+m[2];ctx.loss=+m[3]}}
+   else if(m=/^round-trip min\/avg\/max\s*=\s*([\d.]+)\/([\d.]+)\/([\d.]+)\s*ms/.exec(t)||/^rtt min\/avg\/max\/mdev\s*=\s*([\d.]+)\/([\d.]+)\/([\d.]+)/.exec(t)){if(ctx){ctx.min=+m[1];ctx.avg=+m[2];ctx.max=+m[3]}}
+   else if(m=/^(eth\d+):$/.exec(t))pend=m[1];
+   else if(m=/^Speed:\s*(.+)$/.exec(t)){if(pend){n.links.push({iface:pend,speed:m[1]});pend=null}}
+   else if(m=/^Check link speed:\s*(\w+)/i.exec(t))n.checks.push({name:'Link speed',status:m[1],line:i+1});
+   else if(m=/^#\s*(.+?)\s+Iperf Result$/i.exec(t)){ip={pair:m[1]};n.iperf.push(ip)}
+   else if(m=/^\[SUM\].*?([\d.]+\s*\w?Bytes)\s+([\d.]+)\s*(\w?)bits\/sec/.exec(t)){if(ip){ip.transfer=m[1];ip.rate=+m[2];ip.unit=m[3]+'bits/s';ip=null}}
+   else if(m=/^\[(eth\d+)\]$/.exec(t)){eth={iface:m[1],errs:[]};n.eth.push(eth)}
+   else if(m=/^(.+? error):\s*(\d+)$/i.exec(t)){if(eth)eth.errs.push({name:m[1],v:+m[2],line:i+1})}
+   else if(m=/^Check errors of\s+(eth\d+):\s*(\w+)/i.exec(t))n.checks.push({name:'Errors '+m[1],status:m[2],line:i+1});}
+  r.net=n;
+  for(const p of n.pings)if(p.loss>0)addIssue('Network',`${p.pair} packet loss ${p.loss}%`,p.line);
+  for(const e of n.eth)for(const x of e.errs)if(x.v>0)addIssue('Network',`${e.iface} ${x.name}: ${x.v}`,x.line);
+  for(const c of n.checks)if(!/^pass$/i.test(c.status))addIssue('Network',`Check ${c.name}: ${c.status}`,c.line)}
+ if(B.checkSN&&!/^pass$/i.test(B.checkSN.v))addIssue('Check SN',`Check SN ${B.checkSN.v}`,B.checkSN.line);
+ for(const c of r.codes)addIssue('失敗代碼',`Header 失敗代碼 ${c}`,6);
+ r.issues=[...issueMap.values()];
+ r.id=(r.serial||'?')+'|'+(r.start||'?');
+ /* 必要欄位 */
+ r.reject=!r.serial?'找不到序號（Serial Number 或標準檔名）':!r.start?'找不到開始時間（Start Test Time 或 Header）':null;
+ if(!samples.length&&!r.reject)warnings.push('沒有 Hardware Monitor 溫度取樣');
+ return r}
+return{parse,VERSION,ms};
+})();
+if(typeof module!=='undefined')module.exports=BI;
+</script>
+
+<script>
+/* ===== 應用程式 ===== */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(n,d=1)=>Number.isFinite(n)?n.toFixed(d):'—';
+const SLOTS=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
+const C={good:'#0aac23',crit:'#dc3c3d',unk:'#8a8a8a',grid:'#e7e7e7',axis:'#c2c2c2',ink:'#191919',muted:'#666666'};
+const SEQ=['#cce3fd','#b6d5f8','#9dc8f7','#84b9f3','#6aabf1','#519ced','#338ced','#257de0','#2370cd','#1b64be'];
+const S={runs:new Map(),tab:'temp',sel:'',test:null,tmetric:{},sensor:null,metric:'steadyAvg',sort:{k:'start',d:1},ovSel:[],ovSlot:new Map(),colorMode:'run',baseId:null,runId:null,imports:[],persist:false,
+ settings:{steadyH:1,limits:{}}};
+$('#ver').textContent='v2.1 · 解析器 '+BI.VERSION;
+/* --- 設定保存 --- */
+try{const s=JSON.parse(localStorage.getItem('bi2-settings')||'null');if(s){Object.assign(S.settings,s.settings||{});S.persist=!!s.persist}else S.persist=true}catch{S.persist=false}
+function saveSettings(){try{localStorage.setItem('bi2-settings',JSON.stringify({settings:S.settings,persist:S.persist}))}catch{}}
+/* --- IndexedDB 採集庫 --- */
+const DB={db:null,open(){if(this.db)return Promise.resolve(this.db);return new Promise((res,rej)=>{const q=indexedDB.open('bi-burnin-collector',1);q.onupgradeneeded=()=>q.result.createObjectStore('runs',{keyPath:'id'});q.onsuccess=()=>{this.db=q.result;res(q.result)};q.onerror=()=>rej(q.error)})},
+ async tx(mode,fn){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('runs',mode);const out=fn(t.objectStore('runs'));t.oncomplete=()=>res(out?out.result:undefined);t.onerror=()=>rej(t.error)})},
+ put(runs){return this.tx('readwrite',st=>{for(const r of runs)st.put(r)})},all(){return this.tx('readonly',st=>st.getAll())},clear(){return this.tx('readwrite',st=>st.clear())}};
+/* --- 工具 --- */
+const msOf=BI.ms;
+function hLabel(h){if(!Number.isFinite(h))return'—';const neg=h<0;const m=Math.round(Math.abs(h)*60);const s=m<60?`${m}min`:m%60?`${Math.floor(m/60)}hr ${m%60}min`:`${m/60}hr`;return(neg?'-':'')+s}
+function sensorLabel(k){if(k==='board')return'板溫';const m=/^zone(\d+)$/.exec(k);if(m)return'Thermal zone '+m[1];for(const r of S.runs.values())if(r.sensorNames&&r.sensorNames[k])return r.sensorNames[k];return k}
+function sensorOrder(a,b){const w=k=>k==='board'?-1:/^zone\d+$/.test(k)?+k.slice(4):1000;return w(a)-w(b)||a.localeCompare(b)}
+function pill(res){return`<span class="pill ${res==='PASS'?'pass':res==='FAIL'?'fail':'unk'}">${esc(res==='UNKNOWN'?'未判定':res)}</span>`}
+function resColor(res){return res==='PASS'?C.good:res==='FAIL'?C.crit:C.unk}
+function download(name,text,type){const b=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+const csvCell=x=>'"'+String(x??'').replace(/"/g,'""')+'"';
+function toCsv(rows){return'\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')}
+function debounce(fn,t){let h;return(...a)=>{clearTimeout(h);h=setTimeout(()=>fn(...a),t)}}
+/* --- 溫度指標（由取樣直接計算） --- */
+const mCache=new Map();
+function metrics(r,key){const ck=r.id+'|'+key+'|'+S.settings.steadyH+'|'+S.settings.limits[key];if(mCache.has(ck))return mCache.get(ck);
+ const pts=r.samples.map(s=>({h:s.h,v:s.v[key],b:s.v.board,err:!!s.e[key],tm:s.tm})).filter(p=>Number.isFinite(p.v));
+ if(!pts.length){mCache.set(ck,null);return null}
+ const o={n:pts.length,first:pts[0].v,firstTm:pts[0].tm,lastH:pts[pts.length-1].h};
+ let mx=pts[0],mn=pts[0];for(const p of pts){if(p.v>mx.v)mx=p;if(p.v<mn.v)mn=p}
+ o.max=mx.v;o.maxTm=mx.tm;o.maxH=mx.h;o.maxErr=mx.err;o.min=mn.v;
+ const sp=pts.filter(p=>Number.isFinite(p.h)&&p.h>=S.settings.steadyH);o.steadyN=sp.length;
+ if(sp.length){const vs=sp.map(p=>p.v);o.steadyAvg=vs.reduce((a,b)=>a+b,0)/vs.length;o.steadyMin=Math.min(...vs);o.steadyMax=Math.max(...vs);o.steadySd=vs.length>1?Math.sqrt(vs.reduce((a,b)=>a+(b-o.steadyAvg)**2,0)/(vs.length-1)):null;
+  if(key!=='board'){const d=sp.filter(p=>Number.isFinite(p.b)).map(p=>p.v-p.b);o.dBoardN=d.length;o.dBoard=d.length?d.reduce((a,b)=>a+b,0)/d.length:null}}
+ const errs=pts.filter(p=>p.err);o.errN=errs.length;if(errs.length){o.firstErrH=errs[0].h;o.firstErrTm=errs[0].tm;o.firstErrV=errs[0].v}
+ const lim=S.settings.limits[key];if(Number.isFinite(lim)){o.limit=lim;o.marginMax=lim-o.max;o.marginSteady=Number.isFinite(o.steadyAvg)?lim-o.steadyAvg:null}
+ mCache.set(ck,o);return o}
+const METRICS=[['steadyAvg','穩態平均',1,'°C'],['max','最高值',1,'°C'],['first','起始值',1,'°C'],['steadySd','穩態標準差',2,'°C'],['dBoard','與板溫差（穩態平均）',1,'°C'],['firstErrH','首次 error 標記經過時間',2,'hr'],['marginMax','門檻餘裕（門檻 − 最高值）',1,'°C'],['marginSteady','門檻餘裕（門檻 − 穩態平均）',1,'°C']];
+/* --- 其他測項定義（數值皆取自 LOG 明文；只做單位換算） --- */
+const toUs=(v,u)=>v==null?null:u==='msec'?v*1000:u==='nsec'?v/1000:v;
+const mib=(st,k)=>st&&Number.isFinite(st[k])?(String(st.unit).startsWith('MiB')?st[k]:st[k]/1024):null;
+const mbit=(v,u)=>!Number.isFinite(v)?null:/^G/.test(u)?v*1000:/^K/.test(u)?v/1000:/^bits/.test(u)?v/1e6:v;
+const TESTS={
+ cpu:{label:'CPU Stress',cat:'CPU',sec:r=>r.cpu,defs:()=>[{k:'completedS',label:'完成訊息秒數（successful run completed）',unit:'s',d:0,get:r=>r.cpu?.completedS}]},
+ mem:{label:'Memory Stress',cat:'Memory',sec:r=>r.mem,defs:()=>[{k:'loops',label:'Loop 標題數',unit:'個',d:0,get:r=>r.mem?r.mem.loops.length:null},{k:'bad',label:'memtester 非 ok 項目數',unit:'項',d:0,get:r=>r.mem?r.mem.bad.length:null},{k:'want',label:'測試容量 want',unit:'MB',d:0,get:r=>r.mem?.wantMB}]},
+ fio:{label:'FIO Stress',cat:'FIO',sec:r=>r.fio,defs:()=>[
+  {k:'speed',label:'FIO Read Speed（LOG 判定值）',unit:'MB/s',d:1,get:r=>r.fio?.speeds?.[0]?.v},
+  {k:'bwMax',label:'頻寬峰值 bw max',unit:'MiB/s',d:1,get:r=>mib(r.fio?.bwStat,'max'),peak:1},
+  {k:'bwAvg',label:'頻寬平均 bw avg',unit:'MiB/s',d:1,get:r=>mib(r.fio?.bwStat,'avg')},
+  {k:'bwMin',label:'頻寬最低 bw min',unit:'MiB/s',d:1,get:r=>mib(r.fio?.bwStat,'min')},
+  {k:'iopsMax',label:'IOPS 峰值',unit:'',d:0,get:r=>r.fio?.iopsStat?.max,peak:1},
+  {k:'iopsAvg',label:'IOPS 平均',unit:'',d:2,get:r=>r.fio?.iopsStat?.avg},
+  {k:'clatAvg',label:'clat 平均',unit:'usec',d:0,get:r=>r.fio?.clat?toUs(r.fio.clat.avg,r.fio.clat.unit):null},
+  {k:'clatMax',label:'clat 最大',unit:'usec',d:0,get:r=>r.fio?.clat?toUs(r.fio.clat.max,r.fio.clat.unit):null},
+  {k:'p99',label:'clat p99',unit:'usec',d:0,get:r=>r.fio&&r.fio.p99!=null&&r.fio.clat?toUs(r.fio.p99,r.fio.clat.unit):null},
+  {k:'util',label:'磁碟 util',unit:'%',d:2,get:r=>r.fio?.util}]},
+ net:{label:'Network Stress',cat:'Network',sec:r=>r.net,defs:runs=>{const pairs=[...new Set(runs.flatMap(r=>r.net?r.net.pings.map(p=>p.pair):[]))],ip=[...new Set(runs.flatMap(r=>r.net?r.net.iperf.map(p=>p.pair):[]))];
+  return[...pairs.map(p=>({k:'ping:'+p,label:`ping avg ${p}`,unit:'ms',d:3,get:r=>r.net?.pings.find(x=>x.pair===p)?.avg})),...pairs.map(p=>({k:'loss:'+p,label:`packet loss ${p}`,unit:'%',d:1,get:r=>r.net?.pings.find(x=>x.pair===p)?.loss})),
+   ...ip.map(p=>({k:'iperf:'+p,label:`iperf ${p}`,unit:'Mbits/s',d:0,get:r=>{const x=r.net?.iperf.find(y=>y.pair===p);return x?mbit(x.rate,x.unit):null}})),
+   {k:'ethErr',label:'eth error 計數合計',unit:'',d:0,get:r=>r.net&&r.net.eth.length?r.net.eth.reduce((a,e)=>a+e.errs.reduce((x,y)=>x+y.v,0),0):null}]}}};
+function testStats(test,runs){const T=TESTS[test],defs=T.defs(runs),st={PASS:0,FAIL:0};let miss=0,iss=0;for(const r of runs){const sc=T.sec(r);if(!sc){miss++;continue}st[sc.status==='PASS'?'PASS':'FAIL']++;if(r.issues.some(i=>i.cat===T.cat))iss++}
+ const ms=defs.map(d=>{const vals=runs.map(r=>({r,v:d.get(r)})).filter(x=>Number.isFinite(x.v));if(!vals.length)return{d,n:0};let hi=vals[0],lo=vals[0];for(const x of vals){if(x.v>hi.v)hi=x;if(x.v<lo.v)lo=x}return{d,n:vals.length,avg:vals.reduce((a,x)=>a+x.v,0)/vals.length,hi,lo}});
+ return{T,defs,st,miss,iss,ms}}
+function overviewStats(runs){return sensorsOf(runs).map(k=>{let n=0,sum=0,hi=null,hiN=0,lo=null,errN=0;const errRuns=new Set(),failRuns=new Set();
+ for(const r of runs)for(const s of r.samples){const v=s.v[k];if(!Number.isFinite(v))continue;n++;sum+=v;const e=!!s.e[k];
+  if(!hi||v>hi.v){hi={v,serial:r.serial,tm:s.tm,err:e};hiN=1}else if(v===hi.v)hiN++;if(!lo||v<lo.v)lo={v,serial:r.serial,tm:s.tm};
+  if(e){errN++;errRuns.add(r.id);if(r.result==='FAIL')failRuns.add(r.id)}}
+ return{k,n,avg:n?sum/n:null,hi,hiN,lo,errN,errRuns:errRuns.size,failRuns:failRuns.size}})}
+/* --- 篩選 --- */
+const F={get serialSel(){return $('#fSerialSel').value},get serial(){return $('#fSerial').value.trim().toLowerCase()},get model(){return $('#fModel').value},get code(){return $('#fCode').value},get from(){return $('#fFrom').value},get to(){return $('#fTo').value},
+ res(r){return r.result==='PASS'?$('#fPass').checked:r.result==='FAIL'?$('#fFail').checked:$('#fUnk').checked}};
+const modelKey=r=>`${r.body.model||'—'} / ${r.body.sku||'—'}`;
+function allRuns(){return[...S.runs.values()].sort((a,b)=>(a.start||'').localeCompare(b.start||'')||a.serial.localeCompare(b.serial))}
+function filtered(){const sel=F.serialSel,q=F.serial,md=F.model,cd=F.code,fr=F.from,to=F.to;
+ return allRuns().filter(r=>F.res(r)&&(sel==='ALL'||r.serial===sel)&&(!q||r.serial.toLowerCase().includes(q))&&(md==='ALL'||modelKey(r)===md)&&(cd==='ALL'||(cd==='__NONE__'?!r.codes.length:r.codes.includes(cd)))&&(!fr||(r.start||'').slice(0,10)>=fr)&&(!to||(r.start||'').slice(0,10)<=to))}
+function sensorsOf(runs){const s=new Set();for(const r of runs)for(const x of r.samples)for(const k in x.v)s.add(k);return[...s].sort(sensorOrder)}
+function setOptions(sel,opts,keepFirst){const old=sel.value;const head=keepFirst?[...sel.options].slice(0,keepFirst).map(o=>o.outerHTML).join(''):'';sel.innerHTML=head+opts.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');if([...sel.options].some(o=>o.value===old))sel.value=old}
+function refreshFilterOptions(){const runs=allRuns();
+ const serials=[...new Set(runs.map(r=>r.serial))].sort();setOptions($('#fSerialSel'),serials.map(s=>[s,s]),1);$('#serialList').innerHTML=serials.map(s=>`<option value="${esc(s)}"></option>`).join('');
+ setOptions($('#fModel'),[...new Set(runs.map(modelKey))].sort().map(m=>[m,m]),1);
+ const codes=[...new Set(runs.flatMap(r=>r.codes))].sort();setOptions($('#fCode'),[['__NONE__','（無代碼）'],...codes.map(c=>[c,c])],1);
+ const sens=sensorsOf(runs),tests=Object.keys(TESTS).filter(t=>runs.some(r=>TESTS[t].sec(r))),fs=$('#fSensor');
+ fs.innerHTML=`<option value="">（全部溫度總覽）</option><optgroup label="溫度項目">${sens.map(k=>`<option value="s:${esc(k)}">${esc(sensorLabel(k))}</option>`).join('')}</optgroup>${tests.length?`<optgroup label="其他測項">${tests.map(t=>`<option value="t:${t}">${esc(TESTS[t].label)}</option>`).join('')}</optgroup>`:''}`;
+ if(!['',...sens.map(k=>'s:'+k),...tests.map(t=>'t:'+t)].includes(S.sel))S.sel='';
+ fs.value=S.sel;S.sensor=S.sel.startsWith('s:')?S.sel.slice(2):null;S.test=S.sel.startsWith('t:')?S.sel.slice(2):null}
+/* --- 提示框 --- */
+const tip=$('#tip');
+function showTip(x,y,head,rows){tip.replaceChildren();const h=document.createElement('div');h.className='h';h.textContent=head;tip.append(h);
+ for(const r of rows){const d=document.createElement('div');d.className='r';if(r.color){const k=document.createElement('i');k.className='key';k.style.background=r.color;d.append(k)}if(r.v!=null){const b=document.createElement('b');b.textContent=r.v;d.append(b)}if(r.t){const s=document.createElement('span');s.textContent=r.t;d.append(s)}tip.append(d)}
+ tip.hidden=false;const w=tip.offsetWidth,hh=tip.offsetHeight;let left=x+14,top=y+14;if(left+w>innerWidth-8)left=x-w-14;if(top+hh>innerHeight-8)top=y-hh-14;tip.style.left=Math.max(4,left)+'px';tip.style.top=Math.max(4,top)+'px'}
+function hideTip(){tip.hidden=true}
+document.addEventListener('pointermove',e=>{const el=e.target.closest&&e.target.closest('[data-tip]');if(!el){if(!e.target.closest||!e.target.closest('svg.lc'))hideTip();return}const lines=el.getAttribute('data-tip').split('\n');showTip(e.clientX,e.clientY,lines[0],lines.slice(1).map(t=>({t})))});
+/* --- 刻度 --- */
+function niceStep(raw){const p=Math.pow(10,Math.floor(Math.log10(raw)));for(const m of[1,2,2.5,5,10])if(raw<=m*p)return m*p;return 10*p}
+function niceTicks(min,max,count=6){if(!Number.isFinite(min)||!Number.isFinite(max))return{min:0,max:1,ticks:[0,1]};if(min===max){min-=1;max+=1}const st=niceStep((max-min)/count),lo=Math.floor(min/st)*st,hi=Math.ceil(max/st)*st,t=[];for(let v=lo;v<=hi+st/1e6;v+=st)t.push(+v.toFixed(6));return{min:lo,max:hi,ticks:t}}
+function padTicks(ys){const lo=Math.min(...ys),hi=Math.max(...ys),pd=Math.max((hi-lo)*.06,.5);const t=niceTicks(lo>=0?Math.max(0,lo-pd):lo-pd,hi+pd,6);if(lo>=0&&t.min<0){t.ticks=t.ticks.filter(v=>v>=0);t.min=0}return t}
+function hourTicks(min,max){const range=Math.max(max-min,.25);const step=[1/6,.25,.5,1,2,3,4,6,12,24,48,96].find(s=>range/s<=12)||168;const lo=Math.floor(min/step)*step,hi=Math.max(lo+step,Math.ceil(max/step)*step),t=[];for(let v=lo;v<=hi+1e-9;v+=step)t.push(+v.toFixed(4));return{min:lo,max:hi,ticks:t}}
+function hTick(h){if(Math.abs(h)<1e-9)return'0';if(Math.abs(h)<1)return Math.round(h*60)+'m';if(Number.isInteger(+h.toFixed(4)))return(+h.toFixed(4))+'h';return Math.floor(h)+'h'+Math.round((h%1)*60)+'m'}
+function dateTicks(min,max){const H=36e5,D=24*H;if(max-min<H){min-=6*H;max+=6*H}const off=new Date(min).getTimezoneOffset()*6e4;const step=[H,3*H,6*H,12*H,D,2*D,7*D,14*D,30*D].find(s=>(max-min)/s<=8)||60*D;const lo=Math.floor((min-off)/step)*step+off,hi=Math.ceil((max-off)/step)*step+off,t=[];for(let v=lo;v<=hi;v+=step)t.push(v);return{min:lo,max:hi,ticks:t,step}}
+function dTick(v,step){const d=new Date(v),p=n=>String(n).padStart(2,'0');return step<864e5?`${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`:`${p(d.getMonth()+1)}-${p(d.getDate())}`}
+/* --- 折線圖（X：燒機經過時間），十字線提示列出每條線 --- */
+function lineChart(el,{series,unit='°C',limit,height=320,end}){
+ const W=1000,H=height,L=58,R=20,T=22,B=46;const pts=series.flatMap(s=>s.points);
+ if(!pts.length){el.innerHTML='<div class="empty">沒有可繪製的數值</div>';return}
+ const xs=pts.map(p=>p.x);if(end)for(const e of end)if(Number.isFinite(e.x))xs.push(e.x);
+ const xt=hourTicks(Math.min(0,...xs),Math.max(...xs));const ys=pts.map(p=>p.y);if(Number.isFinite(limit))ys.push(limit);const yt=padTicks(ys);
+ const X=x=>L+(x-xt.min)/(xt.max-xt.min)*(W-L-R),Y=y=>T+(yt.max-y)/(yt.max-yt.min||1)*(H-T-B);
+ let s=`<svg viewBox="0 0 ${W} ${H}" class="chart lc" role="img" aria-label="溫度隨燒機經過時間變化">`;
+ for(const v of yt.ticks)s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.grid}"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="${C.muted}">${+v.toFixed(2)}</text>`;
+ for(const v of xt.ticks)s+=`<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H-B}" stroke="${C.grid}" stroke-dasharray="2 3"/><text x="${X(v)}" y="${H-B+16}" text-anchor="middle" font-size="11" fill="${C.muted}">${hTick(v)}</text>`;
+ s+=`<line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="${C.axis}"/><text x="${L+(W-L-R)/2}" y="${H-6}" text-anchor="middle" font-size="12" fill="${C.muted}">燒機經過時間（自開始時間）</text><text x="${L-8}" y="12" text-anchor="end" font-size="11" fill="${C.muted}">${esc(unit)}</text>`;
+ if(Number.isFinite(limit))s+=`<line x1="${L}" x2="${W-R}" y1="${Y(limit)}" y2="${Y(limit)}" stroke="${C.crit}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W-R-4}" y="${Y(limit)-5}" text-anchor="end" font-size="11" fill="${C.ink}">設定門檻 ${limit}</text>`;
+ if(end)for(const e of end)if(Number.isFinite(e.x))s+=`<line x1="${X(e.x)}" x2="${X(e.x)}" y1="${T}" y2="${H-B}" stroke="${e.color||C.muted}" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+ for(const se of series){if(!se.points.length)continue;const op=se.opacity??1;
+  if(se.points.length>1)s+=`<polyline fill="none" stroke="${se.color}" stroke-width="${se.width||2}" stroke-opacity="${op}" stroke-linejoin="round" points="${se.points.map(p=>`${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ')}"/>`;
+  else s+=`<circle cx="${X(se.points[0].x)}" cy="${Y(se.points[0].y)}" r="4" fill="${se.color}"/>`;}
+ for(const se of series)for(const p of se.points)if(p.err)s+=`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="6" fill="#fff" stroke="${C.crit}" stroke-width="2.5"/><circle cx="${X(p.x)}" cy="${Y(p.y)}" r="2.5" fill="${se.color}"/>`;
+ s+=`<line class="xh" x1="0" x2="0" y1="${T}" y2="${H-B}" stroke="${C.ink}" stroke-width="1" visibility="hidden"/><g class="hl"></g><rect class="hit" x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}" fill="transparent"/></svg>`;
+ el.innerHTML=s;const svg=el.querySelector('svg'),xh=svg.querySelector('.xh'),hl=svg.querySelector('.hl');
+ const ux=[...new Set(pts.map(p=>+p.x.toFixed(4)))].sort((a,b)=>a-b);
+ const iv=ux.length>1?ux.slice(1).map((v,i)=>v-ux[i]).sort((a,b)=>a-b)[Math.floor((ux.length-1)/2)]:.25,tol=Math.max(iv*.6,1/60);
+ const move=e=>{const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const p=pt.matrixTransform(svg.getScreenCTM().inverse());const xv=xt.min+(p.x-L)/(W-L-R)*(xt.max-xt.min);
+  let nx=ux[0];for(const v of ux)if(Math.abs(v-xv)<Math.abs(nx-xv))nx=v;xh.setAttribute('x1',X(nx));xh.setAttribute('x2',X(nx));xh.setAttribute('visibility','visible');
+  const rows=[];let hls='';for(const se of series){let best=null;for(const q of se.points)if(!best||Math.abs(q.x-nx)<Math.abs(best.x-nx))best=q;
+   if(best&&Math.abs(best.x-nx)<=tol){rows.push({color:se.color,v:`${fmt(best.y,1)}${best.err?' error':''}`,t:`${se.label}${best.tm?' · '+best.tm:''}`});hls+=`<circle cx="${X(best.x)}" cy="${Y(best.y)}" r="4.5" fill="${se.color}" stroke="#fff" stroke-width="2"/>`}
+   else{const last=se.points[se.points.length-1];rows.push({color:se.color,v:'—',t:se.label+(last&&nx>last.x?`（最後取樣在 ${hLabel(last.x)}）`:'（此時間附近無取樣）')})}}
+  hl.innerHTML=hls;showTip(e.clientX,e.clientY,`燒機 ${hLabel(nx)}`,rows.slice(0,14).concat(rows.length>14?[{t:`…其餘 ${rows.length-14} 條`}]:[]))};
+ svg.addEventListener('pointermove',move);svg.addEventListener('pointerleave',()=>{xh.setAttribute('visibility','hidden');hl.innerHTML='';hideTip()})}
+/* --- 散佈圖（X：開始時間），每點為一筆紀錄 --- */
+function scatterChart(el,{points,unit,limit,height=300}){
+ const W=1000,H=height,L=58,R=20,T=22,B=46;if(!points.length){el.innerHTML='<div class="empty">目前篩選沒有此指標的數值</div>';return}
+ const xt=dateTicks(Math.min(...points.map(p=>p.x)),Math.max(...points.map(p=>p.x)));const ys=points.map(p=>p.y);if(Number.isFinite(limit))ys.push(limit);const yt=padTicks(ys);
+ const X=x=>L+(x-xt.min)/(xt.max-xt.min||1)*(W-L-R),Y=y=>T+(yt.max-y)/(yt.max-yt.min||1)*(H-T-B);
+ let s=`<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="各筆紀錄指標分布">`;
+ for(const v of yt.ticks)s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.grid}"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="${C.muted}">${+v.toFixed(2)}</text>`;
+ for(const v of xt.ticks)s+=`<text x="${X(v)}" y="${H-B+16}" text-anchor="middle" font-size="11" fill="${C.muted}">${dTick(v,xt.step)}</text>`;
+ s+=`<line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="${C.axis}"/><text x="${L+(W-L-R)/2}" y="${H-6}" text-anchor="middle" font-size="12" fill="${C.muted}">紀錄開始時間</text><text x="${L-8}" y="12" text-anchor="end" font-size="11" fill="${C.muted}">${esc(unit)}</text>`;
+ if(Number.isFinite(limit))s+=`<line x1="${L}" x2="${W-R}" y1="${Y(limit)}" y2="${Y(limit)}" stroke="${C.crit}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W-R-4}" y="${Y(limit)-5}" text-anchor="end" font-size="11" fill="${C.ink}">設定門檻 ${limit}</text>`;
+ for(const p of points){const x=X(p.x),y=Y(p.y);
+  s+=p.res==='FAIL'?`<path d="M${x} ${y-6}L${x+6} ${y}L${x} ${y+6}L${x-6} ${y}Z" fill="${C.crit}" stroke="#fff" stroke-width="2"/>`:`<circle cx="${x}" cy="${y}" r="5.5" fill="${resColor(p.res)}" stroke="#fff" stroke-width="2"/>`;
+  s+=`<circle cx="${x}" cy="${y}" r="11" fill="transparent" style="cursor:pointer" data-run="${esc(p.id)}" data-tip="${esc(p.tip)}"/>`}
+ el.innerHTML=s+'</svg>'}
+function stripChart(el,{points,height=110}){const W=1000,H=height,L=58,R=20,T=14,B=40;if(!points.length){el.innerHTML='<div class="empty">沒有資料</div>';return}
+ const xt=hourTicks(0,Math.max(...points.map(p=>p.x)));const X=x=>L+(x-xt.min)/(xt.max-xt.min)*(W-L-R),y=T+(H-T-B)/2;
+ let s=`<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="FAIL 紀錄結束時間分布">`;
+ for(const v of xt.ticks)s+=`<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H-B}" stroke="${C.grid}"/><text x="${X(v)}" y="${H-B+16}" text-anchor="middle" font-size="11" fill="${C.muted}">${hTick(v)}</text>`;
+ s+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="${C.axis}"/><text x="${L+(W-L-R)/2}" y="${H-4}" text-anchor="middle" font-size="12" fill="${C.muted}">燒機經過時間</text>`;
+ for(const p of points)s+=`<path d="M${X(p.x)} ${y-7}L${X(p.x)+7} ${y}L${X(p.x)} ${y+7}L${X(p.x)-7} ${y}Z" fill="${C.crit}" fill-opacity=".75" stroke="#fff" stroke-width="2"/><circle cx="${X(p.x)}" cy="${y}" r="11" fill="transparent" style="cursor:pointer" data-run="${esc(p.id)}" data-tip="${esc(p.tip)}"/>`;
+ el.innerHTML=s+'</svg>'}
+function bars(items,total,{unitLabel='筆'}={}){if(!items.length)return'<div class="empty">沒有資料</div>';const max=Math.max(...items.map(i=>i.n));let cum=0;
+ return`<div class="bars">${items.map(i=>{cum+=i.n;return`<div class="bar" data-tip="${esc(`${i.label}\n${i.n} ${unitLabel}${total?` · 占 ${fmt(i.n/total*100,1)}%`:''}\n累計 ${fmt(cum/(total||cum)*100,1)}%`)}"><div class="lab">${esc(i.label)}</div><div class="track"><div class="fillb" style="width:${(i.n/max*100).toFixed(1)}%"></div></div><div class="num" style="text-align:right">${i.n} <span class="hint">累計 ${fmt(cum/(total||cum)*100,0)}%</span></div></div>`}).join('')}</div>`}
+/* --- KPI --- */
+function renderKpis(runs){const key=S.sensor,serials=new Map();for(const r of runs){if(!serials.has(r.serial))serials.set(r.serial,[]);serials.get(r.serial).push(r)}
+ const pass=runs.filter(r=>r.result==='PASS').length,fail=runs.filter(r=>r.result==='FAIL').length;
+ let firstPass=0,fp=0;for(const a of serials.values()){fp++;if(a[0].result==='PASS')firstPass++}
+ const retest=[...serials.values()].filter(a=>{const i=a.findIndex(r=>r.result==='FAIL');return i>=0&&a.slice(i+1).some(r=>r.result==='PASS')}).length;
+ const card=(label,value,subs,o={})=>`<div class="card ${o.alarm?'alarm':''}" ${o.sel?`data-sel="${esc(o.sel)}" title="點選切換到此項目"`:''}><div class="label">${esc(label)}</div><div class="value">${value}</div>${subs.map(x=>`<div class="sub ${x.red?'red':''}">${esc(x.t)}</div>`).join('')}</div>`;
+ let h=card('紀錄數',runs.length,[{t:`${serials.size} 台設備`}])+card('PASS / FAIL',`${pass} / <span class="${fail?'red':''}">${fail}</span>`,[{t:runs.length-pass-fail?`未判定 ${runs.length-pass-fail}`:'依 RESULT / Header 明文'}],{alarm:fail>0})
+  +card('首筆 PASS 率',fp?fmt(firstPass/fp*100,1)+'%':'—',[{t:`篩選範圍內每台最早一筆：${firstPass}/${fp}`}])+card('FAIL 後複測 PASS',`<span class="${retest?'red':''}">${retest}</span>`,[{t:'台（有出貨風險，請看設備歷程）',red:retest>0}],{alarm:retest>0});
+ if(S.test){const ts=testStats(S.test,runs);h+=`<div class="kpihead">${esc(ts.T.label)}（篩選範圍 ${runs.length} 筆 LOG；數值取自 LOG 明文）</div>`;
+  h+=card(`${ts.T.label} 區段結果`,`${ts.st.PASS} / <span class="${ts.st.FAIL?'red':''}">${ts.st.FAIL}</span>`,[{t:'PASS / FAIL（[Pass]/[Fail] 標記）'},...(ts.miss?[{t:`LOG 未含此區段 ${ts.miss} 筆`}]:[]),...(ts.iss?[{t:`明文異常 ${ts.iss} 筆`,red:true}]:[])],{alarm:ts.st.FAIL>0||ts.iss>0});
+  for(const m of ts.ms){const u=m.d.unit?' '+m.d.unit:'';h+=m.n?card(m.d.label+(m.d.unit?`（${m.d.unit}）`:''),`${fmt(m.avg,m.d.d)}<span class="hint"> 平均</span>`,[{t:`最高 ${fmt(m.hi.v,m.d.d)}${u} · ${m.hi.r.serial} · ${m.hi.r.start}`},{t:`最低 ${fmt(m.lo.v,m.d.d)}${u} · ${m.lo.r.serial} · ${m.lo.r.start}`},{t:`${m.n} 筆有此數值${m.d.peak?'；峰值發生時間 LOG 未記錄':''}`}]):card(m.d.label,'—',[{t:'LOG 未記錄'}])}}
+ else if(key){let hi=null,errS=0,errR=0;const sa=[];for(const r of runs){const m=metrics(r,key);if(!m)continue;if(!hi||m.max>hi.v)hi={v:m.max,serial:r.serial,tm:m.maxTm,err:m.maxErr};if(m.errN){errS+=m.errN;errR++}if(Number.isFinite(m.steadyAvg))sa.push(m.steadyAvg)}
+  const lab=sensorLabel(key);h+=`<div class="kpihead">${esc(lab)}</div>`;
+  h+=card(`${lab} 最高讀值`,hi?`<span class="${hi.err?'red':''}">${fmt(hi.v,1)}</span>`:'—',[{t:hi?`${hi.serial} · ${hi.tm}`:'無取樣'}],{alarm:hi&&hi.err})+card(`${lab} error 標記`,`<span class="${errS?'red':''}">${errS}</span>`,[{t:`${errR} 筆紀錄有 LOG error 標記`,red:errR>0}],{alarm:errS>0})
+   +card(`${lab} 穩態平均（各筆平均）`,sa.length?fmt(sa.reduce((a,b)=>a+b,0)/sa.length,1):'—',[{t:`${sa.length} 筆有 ≥${S.settings.steadyH}hr 取樣`}])}
+ else{const ov=overviewStats(runs);h+=`<div class="kpihead">全部溫度項目（篩選範圍 ${runs.length} 筆 LOG 的所有取樣；紅色 = 有 LOG error 標記；點卡片切換到該項目）</div>`;
+  for(const o of ov)h+=card(sensorLabel(o.k),`${fmt(o.avg,1)}<span class="hint"> 平均</span>`,[{t:`最高 ${fmt(o.hi.v,1)}${o.hiN>1?`（${o.hiN} 次）`:''}${o.hi.err?' error':''} · ${o.hi.serial} · ${o.hi.tm}`,red:o.hi.err},{t:`最低 ${fmt(o.lo.v,1)} · ${o.lo.serial} · ${o.lo.tm}`},...(o.errN?[{t:`⚠ LOG error 標記 ${o.errN} 次 · FAIL 紀錄 ${o.failRuns} 筆`,red:true}]:[]),{t:`${o.n} 個取樣`}],{alarm:o.errN>0,sel:'s:'+o.k})}
+ $('#kpis').innerHTML=h}
+/* --- 視圖：溫度分析 --- */
+function metricVal(m,k){return m?m[k]:null}
+function viewTemp(runs){return S.test?viewTest(runs):S.sensor?viewSensor(runs):viewOverview(runs)}
+function afterTemp(runs){if(S.test)afterTest(runs);else if(S.sensor)afterSensor(runs)}
+function viewSensor(runs){const key=S.sensor;
+ const lab=sensorLabel(key),md=METRICS.find(x=>x[0]===S.metric)||METRICS[0];
+ const rows=runs.map(r=>({r,m:metrics(r,key)}));
+ const groups=['PASS','FAIL','UNKNOWN'].map(g=>{const v=rows.filter(x=>x.r.result===g).map(x=>metricVal(x.m,md[0])).filter(Number.isFinite);return{g,n:v.length,avg:v.length?v.reduce((a,b)=>a+b,0)/v.length:null,min:v.length?Math.min(...v):null,max:v.length?Math.max(...v):null}}).filter(x=>x.n);
+ const sens=sensorsOf(runs);
+ const obs=sens.map(k=>{let minErr=null,nErr=0,maxOk=null;for(const r of runs)for(const s of r.samples){const v=s.v[k];if(!Number.isFinite(v))continue;if(s.e[k]){nErr++;if(minErr==null||v<minErr)minErr=v}else if(maxOk==null||v>maxOk)maxOk=v}return{k,minErr,nErr,maxOk}});
+ const cells=[];for(const r of runs)for(const k of sens){const m=metrics(r,k);if(m&&Number.isFinite(m.steadyAvg))cells.push(m.steadyAvg)}const cmin=Math.min(...cells),cmax=Math.max(...cells);
+ const tint=v=>{if(!Number.isFinite(v))return'';const i=cmax>cmin?Math.round((v-cmin)/(cmax-cmin)*(SEQ.length-1)):4;return`background:${SEQ[i]};color:${i>=6?'#fff':C.ink}`};
+ const cols=[['serial','序號'],['start','開始時間'],['result','結果'],['codes','代碼'],['dur','時數 / 完成率'],['n','取樣數'],['first','起始'],['max','最高'],['maxH','最高出現'],['steadyAvg','穩態平均'],['steadySd','穩態 SD'],['steadyRange','穩態 最小~最大'],['dBoard','與板溫差'],['errN','error 次數'],['firstErrH','首次 error'],['marginMax','餘裕(最高)'],['marginSteady','餘裕(穩態)']];
+ const sv=(x,k)=>{const r=x.r,m=x.m||{};switch(k){case'serial':return r.serial;case'start':return r.start;case'result':return r.result;case'codes':return r.codes.join(';');case'dur':return r.durationH??-1;case'steadyRange':return m.steadyMin;default:return m[k]??-Infinity}};
+ const sorted=rows.slice().sort((a,b)=>{const va=sv(a,S.sort.k),vb=sv(b,S.sort.k);return(typeof va==='string'?String(va).localeCompare(String(vb)):(va-vb))*S.sort.d});
+ return`<section class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(lab)} · 各筆紀錄分布</h2><label class="hint">指標 <select id="metricSel">${METRICS.map(x=>`<option value="${x[0]}" ${x[0]===md[0]?'selected':''}>${esc(x[1])}</option>`).join('')}</select></label></div>
+ <div class="hint">每一點代表一筆紀錄；點選可開啟該筆詳細。穩態定義：開始後 ≥ ${S.settings.steadyH} hr 的取樣（可在設定修改）。${md[0].startsWith('margin')&&!Number.isFinite(S.settings.limits[key])?'<b>尚未設定此溫度項目的門檻，餘裕無法計算。</b>':''}</div>
+ <div id="tScatter"></div><div class="legend"><span><span class="dot" style="background:${C.good}"></span>PASS（圓點）</span><span><span class="dot" style="background:${C.crit};border-radius:1px;transform:rotate(45deg)"></span>FAIL（菱形）</span>${Number.isFinite(S.settings.limits[key])?'<span><span class="key" style="background:'+C.crit+'"></span>設定門檻（虛線）</span>':''}</div>
+ <div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>結果群組</th><th class="num">筆數</th><th class="num">平均</th><th class="num">最小</th><th class="num">最大</th></tr></thead><tbody>${groups.map(g=>`<tr><td>${pill(g.g)}</td><td class="num">${g.n}</td><td class="num">${fmt(g.avg,md[2])}</td><td class="num">${fmt(g.min,md[2])}</td><td class="num">${fmt(g.max,md[2])}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">無數值</td></tr>'}</tbody></table></div></section>
+ ${obsHtml(runs)}${matrixHtml(runs)}
+ <section class="panel"><h2>${esc(lab)} · 逐筆溫度指標</h2><div class="hint">點欄位標題排序；點列開啟單筆詳細。最高出現 = 最高值所在取樣的燒機經過時間。</div>
+ <div class="tablewrap"><table><thead><tr>${cols.map(([k,t])=>`<th class="sort ${['serial','start','result','codes'].includes(k)?'':'num'}" data-sort="${k}">${esc(t)}${S.sort.k===k?(S.sort.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>
+ ${sorted.map(({r,m})=>{m=m||{};return`<tr class="click" data-run="${esc(r.id)}"><td>${esc(r.serial)}</td><td>${esc(r.start)}</td><td>${pill(r.result)}</td><td>${r.codes.map(c=>`<span class="pill code">${esc(c)}</span>`).join(' ')}</td><td class="num">${fmt(r.durationH,2)} hr${r.completion!=null?`<div class="hint">${fmt(r.completion*100,1)}%</div>`:''}</td><td class="num">${m.n??0}</td><td class="num">${fmt(m.first)}</td><td class="num">${fmt(m.max)}</td><td class="num">${hLabel(m.maxH)}</td><td class="num">${fmt(m.steadyAvg)}<div class="hint">n=${m.steadyN??0}</div></td><td class="num">${fmt(m.steadySd,2)}</td><td class="num">${fmt(m.steadyMin)} ~ ${fmt(m.steadyMax)}</td><td class="num">${fmt(m.dBoard)}</td><td class="num">${m.errN||0}</td><td class="num">${m.errN?hLabel(m.firstErrH):'—'}</td><td class="num">${fmt(m.marginMax)}</td><td class="num">${fmt(m.marginSteady)}</td></tr>`}).join('')||'<tr><td colspan="17" class="empty">沒有符合篩選的紀錄</td></tr>'}
+ </tbody></table></div></section>`}
+function afterSensor(runs){const el=$('#tScatter');if(!el)return;const key=S.sensor,md=METRICS.find(x=>x[0]===S.metric)||METRICS[0];
+ const points=runs.map(r=>{const m=metrics(r,key);const v=metricVal(m,md[0]);if(!Number.isFinite(v))return null;return{x:msOf(r.start),y:v,res:r.result,id:r.id,tip:`${fmt(v,md[2])} ${md[3]} · ${md[1]}\n${r.serial} · ${r.result}${r.codes.length?' · '+r.codes.join(';'):''}\n開始 ${r.start}\n最高 ${fmt(m.max)}（${hLabel(m.maxH)}）· 穩態平均 ${fmt(m.steadyAvg)}`}}).filter(Boolean);
+ scatterChart(el,{points,unit:md[3],limit:md[0]==='max'||md[0]==='steadyAvg'||md[0]==='first'?S.settings.limits[key]:(md[0].startsWith('margin')?0:undefined)})}
+function obsHtml(runs){const obs=sensorsOf(runs).map(k=>{let minErr=null,nErr=0,maxOk=null;for(const r of runs)for(const s of r.samples){const v=s.v[k];if(!Number.isFinite(v))continue;if(s.e[k]){nErr++;if(minErr==null||v<minErr)minErr=v}else if(maxOk==null||v>maxOk)maxOk=v}return{k,minErr,nErr,maxOk}});
+ return`<section class="panel"><h2>LOG error 標記觀察值（篩選範圍）</h2><div class="note">以下僅列出 LOG 中帶 error 標記與未帶標記的讀值範圍，<b>不代表規格門檻</b>。規格門檻請在「設定與判讀規則」自行填入。</div>
+ <div class="tablewrap"><table><thead><tr><th>溫度項目</th><th class="num">帶 error 標記的最低讀值</th><th class="num">error 標記次數</th><th class="num">未帶標記的最高讀值</th><th class="num">已設定門檻</th></tr></thead><tbody>${obs.map(o=>`<tr class="${o.nErr?'alarm':''}"><td>${esc(sensorLabel(o.k))}</td><td class="num">${o.minErr==null?'無標記':fmt(o.minErr,1)}</td><td class="num">${o.nErr}</td><td class="num">${fmt(o.maxOk,1)}</td><td class="num">${Number.isFinite(S.settings.limits[o.k])?S.settings.limits[o.k]:'未設定'}</td></tr>`).join('')}</tbody></table></div></section>`}
+function matrixHtml(runs){const sens=sensorsOf(runs),cells=[];for(const r of runs)for(const k of sens){const m=metrics(r,k);if(m&&Number.isFinite(m.steadyAvg))cells.push(m.steadyAvg)}const cmin=Math.min(...cells),cmax=Math.max(...cells);
+ const tint=v=>{if(!Number.isFinite(v))return'';const i=cmax>cmin?Math.round((v-cmin)/(cmax-cmin)*(SEQ.length-1)):4;return`background:${SEQ[i]};color:${i>=6?'#fff':C.ink}`};
+ return`<section class="panel"><h2>各溫度項目 · 穩態平均矩陣</h2><div class="hint">色階由淺到深代表數值由低到高（全表共用一個色階）；空白表示該筆沒有 ≥ ${S.settings.steadyH} hr 的取樣；⚠ 為 LOG error 標記次數。</div>
+ <div class="tablewrap"><table class="mat"><thead><tr><th style="text-align:left">序號 / 開始</th><th>結果</th>${sens.map(k=>`<th>${esc(sensorLabel(k))}</th>`).join('')}</tr></thead><tbody>${runs.map(r=>`<tr class="click" data-run="${esc(r.id)}"><td style="text-align:left">${esc(r.serial)}<div class="hint">${esc(r.start)}</div></td><td>${pill(r.result)}</td>${sens.map(k=>{const m=metrics(r,k);const v=m?m.steadyAvg:null;return`<td style="${tint(v)}">${fmt(v,1)}${m&&m.errN?' <b title="LOG error 標記">⚠'+m.errN+'</b>':''}</td>`}).join('')}</tr>`).join('')}</tbody></table></div></section>`}
+function viewOverview(runs){const ov=overviewStats(runs);if(!ov.length)return'<div class="panel empty">篩選範圍內沒有 Hardware Monitor 溫度取樣。</div>';
+ return`<section class="panel"><h2>全部溫度項目統計（篩選範圍 ${runs.length} 筆 LOG）</h2><div class="hint">平均 = 所有有效讀值的算術平均；最高 / 最低標示第一次出現的序號與取樣時間。紅字 = 該項目有 LOG error 標記。點列可切換到該溫度項目，查看分布與逐筆指標。</div>
+ <div class="tablewrap"><table><thead><tr><th>溫度項目</th><th class="num">取樣數</th><th class="num">平均</th><th class="num">最高</th><th>最高出現（序號 · 時間）</th><th class="num">最低</th><th>最低出現（序號 · 時間）</th><th class="num">error 標記</th><th class="num">有 error 的 FAIL 紀錄</th></tr></thead><tbody>
+ ${ov.map(o=>`<tr class="click ${o.errN?'alarm':''}" data-sel="s:${esc(o.k)}"><td>${esc(sensorLabel(o.k))}${o.errN?' ⚠':''}</td><td class="num">${o.n}</td><td class="num">${fmt(o.avg,1)}</td><td class="num">${fmt(o.hi.v,1)}${o.hiN>1?`（${o.hiN} 次）`:''}${o.hi.err?' error':''}</td><td>${esc(o.hi.serial)} · ${esc(o.hi.tm)}</td><td class="num">${fmt(o.lo.v,1)}</td><td>${esc(o.lo.serial)} · ${esc(o.lo.tm)}</td><td class="num">${o.errN}</td><td class="num">${o.failRuns}</td></tr>`).join('')}</tbody></table></div></section>${obsHtml(runs)}${matrixHtml(runs)}`}
+function viewTest(runs){const ts=testStats(S.test,runs),T=ts.T;let mk=S.tmetric[S.test];if(!ts.defs.some(d=>d.k===mk))mk=S.tmetric[S.test]=ts.defs[0]?.k;const d=ts.defs.find(x=>x.k===mk);
+ const groups=['PASS','FAIL','UNKNOWN'].map(g=>{const v=runs.filter(r=>r.result===g).map(r=>d?d.get(r):null).filter(Number.isFinite);return{g,n:v.length,avg:v.length?v.reduce((a,b)=>a+b,0)/v.length:null,min:v.length?Math.min(...v):null,max:v.length?Math.max(...v):null}}).filter(x=>x.n);
+ return`<section class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(T.label)} · 各筆紀錄分布</h2><label class="hint">指標 <select id="tmetricSel">${ts.defs.map(x=>`<option value="${esc(x.k)}" ${x.k===mk?'selected':''}>${esc(x.label)}${x.unit?`（${esc(x.unit)}）`:''}</option>`).join('')}</select></label></div>
+ <div class="hint">每一點代表一筆紀錄；點選可開啟單筆詳細。數值為 LOG 該區段的明文彙總值，只做單位換算（KiB/s→MiB/s、msec→usec）。${d&&d.peak?'<b>峰值為 fio 自身統計的取樣最大值，LOG 未記錄發生時間。</b>':''}中途中斷的紀錄（完成率低）其數值只代表中斷前的區間。</div>
+ <div id="tScatter"></div><div class="legend"><span><span class="dot" style="background:${C.good}"></span>PASS（圓點）</span><span><span class="dot" style="background:${C.crit};border-radius:1px;transform:rotate(45deg)"></span>FAIL（菱形）</span></div>
+ <div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>結果群組</th><th class="num">筆數</th><th class="num">平均</th><th class="num">最小</th><th class="num">最大</th></tr></thead><tbody>${groups.map(g=>`<tr><td>${pill(g.g)}</td><td class="num">${g.n}</td><td class="num">${fmt(g.avg,d.d)}</td><td class="num">${fmt(g.min,d.d)}</td><td class="num">${fmt(g.max,d.d)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">LOG 未記錄此數值</td></tr>'}</tbody></table></div></section>
+ <section class="panel"><h2>${esc(T.label)} · 逐筆數值</h2><div class="hint">紅字列 = 此區段 [Fail] 或有明文異常。點列開啟單筆詳細。</div><div class="tablewrap"><table><thead><tr><th>序號 / 開始</th><th>結果</th><th>區段</th><th class="num">完成率</th>${ts.defs.map(x=>`<th class="num">${esc(x.label)}${x.unit?`<br>${esc(x.unit)}`:''}</th>`).join('')}</tr></thead><tbody>
+ ${runs.map(r=>{const sc=T.sec(r),bad=(sc&&sc.status!=='PASS')||r.issues.some(i=>i.cat===T.cat);return`<tr class="click ${bad?'alarm':''}" data-run="${esc(r.id)}"><td>${esc(r.serial)}<div class="hint">${esc(r.start)}</div></td><td>${pill(r.result)}</td><td>${sc?pill(sc.status):'<span class="hint">LOG 未含</span>'}</td><td class="num">${r.completion==null?'—':fmt(r.completion*100,1)+'%'}</td>${ts.defs.map(x=>`<td class="num">${fmt(x.get(r),x.d)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div></section>`}
+function afterTest(runs){const el=$('#tScatter');if(!el)return;const ts=testStats(S.test,runs),d=ts.defs.find(x=>x.k===S.tmetric[S.test]);if(!d){el.innerHTML='<div class="empty">LOG 未記錄此測項數值</div>';return}
+ scatterChart(el,{points:runs.map(r=>{const v=d.get(r);return Number.isFinite(v)?{x:msOf(r.start),y:v,res:r.result,id:r.id,tip:`${fmt(v,d.d)} ${d.unit} · ${d.label}\n${r.serial} · ${r.result}${r.codes.length?' · '+r.codes.join(';'):''}\n開始 ${r.start} · 完成率 ${r.completion==null?'—':fmt(r.completion*100,1)+'%'}`}:null}).filter(Boolean),unit:d.unit})}
+/* --- 視圖：曲線疊圖 --- */
+function syncOverlay(runs){const ids=new Set(runs.map(r=>r.id));S.ovSel=S.ovSel.filter(id=>ids.has(id));for(const id of[...S.ovSlot.keys()])if(!S.ovSel.includes(id))S.ovSlot.delete(id);
+ if(!S.ovSel.length&&runs.length&&runs.length<=8)for(const r of runs)ovAdd(r.id);if(!S.ovSel.includes(S.baseId))S.baseId=S.ovSel[0]||null}
+function ovAdd(id){if(S.ovSel.includes(id))return;S.ovSel.push(id);const used=new Set(S.ovSlot.values());for(let i=0;i<8;i++)if(!used.has(i)){S.ovSlot.set(id,i);break}}
+function ovDel(id){S.ovSel=S.ovSel.filter(x=>x!==id);S.ovSlot.delete(id)}
+function ovColor(r){if(S.colorMode==='result'||S.ovSel.length>8)return resColor(r.result);const i=S.ovSlot.get(r.id);return i==null?C.unk:SLOTS[i]}
+function viewOverlay(runs){syncOverlay(runs);const key=S.sensor;if(!key)return'<div class="panel empty">曲線疊圖需要單一溫度項目：請在上方「分析項目」選擇板溫或 Thermal zone。</div>';
+ const sel=S.ovSel.map(id=>S.runs.get(id)).filter(Boolean).sort((a,b)=>a.start.localeCompare(b.start));const base=S.runs.get(S.baseId);const bm=base&&metrics(base,key);const forced=S.ovSel.length>8;
+ return`<section class="panel"><h2>${esc(sensorLabel(key))} · 曲線疊圖</h2><div class="hint">依各筆「開始時間」對齊（X = 燒機經過時間）。可疊同一序號的複測或不同序號；超過 8 筆自動改為依結果著色。紅圈 = LOG error 標記，虛線 = 設定門檻。</div>
+ <div class="grid2" style="margin-top:10px"><div><div class="row" style="margin-bottom:6px"><button class="btn sm" data-act="ovAll">全選（篩選範圍）</button><button class="btn sm" data-act="ovNone">清除</button></div>
+ <div class="row" style="margin-bottom:6px"><label class="hint">顏色依 <select id="ovColor"><option value="run" ${S.colorMode==='run'?'selected':''}>每筆紀錄（最多 8 色）</option><option value="result" ${S.colorMode==='result'?'selected':''}>結果 PASS/FAIL</option></select></label></div>
+ <div class="runlist">${runs.map(r=>`<label><input type="checkbox" data-ov="${esc(r.id)}" ${S.ovSel.includes(r.id)?'checked':''}><span>${S.ovSel.includes(r.id)?`<i class="key" style="background:${ovColor(r)}"></i>`:''}${esc(r.serial)} ${pill(r.result)}<br><span class="hint">${esc(r.start)}</span></span></label>`).join('')||'<div class="empty">沒有紀錄</div>'}</div>
+ ${forced?'<div class="alert">已選超過 8 筆，改為依結果著色。</div>':''}</div>
+ <div><div id="ovChart"></div><div class="legend">${sel.map(r=>`<span><i class="key" style="background:${ovColor(r)}"></i>${esc(r.serial)} · ${esc(r.start.slice(5,16))} · ${esc(r.result)}</span>`).join('')}${S.colorMode==='result'||forced?`<span><i class="key" style="background:${C.good}"></i>PASS</span><span><i class="key" style="background:${C.crit}"></i>FAIL</span>`:''}</div></div></div></section>
+ <section class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">疊圖紀錄比較</h2><label class="hint">基準紀錄 <select id="ovBase">${sel.map(r=>`<option value="${esc(r.id)}" ${r.id===S.baseId?'selected':''}>${esc(r.serial)} · ${esc(r.start)} · ${esc(r.result)}</option>`).join('')}</select></label></div>
+ <div class="tablewrap"><table><thead><tr><th></th><th>序號 / 開始</th><th>結果</th><th class="num">時數</th><th class="num">起始</th><th class="num">最高（出現）</th><th class="num">穩態平均</th><th class="num">Δ穩態 vs 基準</th><th class="num">Δ最高 vs 基準</th><th class="num">與板溫差</th><th class="num">error 次數 / 首次</th></tr></thead><tbody>
+ ${sel.map(r=>{const m=metrics(r,key)||{};const d=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?(a-b>=0?'+':'')+fmt(a-b,1):'—';return`<tr class="click" data-run="${esc(r.id)}"><td><i class="key" style="background:${ovColor(r)}"></i></td><td>${esc(r.serial)}<div class="hint">${esc(r.start)}${r.id===S.baseId?' · 基準':''}</div></td><td>${pill(r.result)}</td><td class="num">${fmt(r.durationH,2)}</td><td class="num">${fmt(m.first)}</td><td class="num">${fmt(m.max)}（${hLabel(m.maxH)}）</td><td class="num">${fmt(m.steadyAvg)}</td><td class="num">${bm?d(m.steadyAvg,bm.steadyAvg):'—'}</td><td class="num">${bm?d(m.max,bm.max):'—'}</td><td class="num">${fmt(m.dBoard)}</td><td class="num">${m.errN||0}${m.errN?' / '+hLabel(m.firstErrH):''}</td></tr>`}).join('')||'<tr><td colspan="11" class="empty">請在左側勾選紀錄</td></tr>'}</tbody></table></div></section>`}
+function afterOverlay(){const el=$('#ovChart');if(!el)return;const key=S.sensor;const sel=S.ovSel.map(id=>S.runs.get(id)).filter(Boolean).sort((a,b)=>a.start.localeCompare(b.start));
+ if(!sel.length){el.innerHTML='<div class="empty">請在左側勾選要疊圖的紀錄</div>';return}
+ const many=sel.length>8;lineChart(el,{series:sel.map(r=>({id:r.id,label:`${r.serial} ${r.start.slice(5,16)} ${r.result}`,color:ovColor(r),width:many?1.5:2,opacity:many?.7:1,points:r.samples.filter(s=>Number.isFinite(s.v[key])&&Number.isFinite(s.h)).map(s=>({x:s.h,y:s.v[key],err:!!s.e[key],tm:s.tm}))})),limit:S.settings.limits[key],height:360})}
+/* --- 視圖：單筆詳細 --- */
+function viewRun(runs){if(!runs.length)return'<div class="panel empty">沒有符合篩選的紀錄。</div>';if(!runs.some(r=>r.id===S.runId))S.runId=runs[runs.length-1].id;const r=S.runs.get(S.runId);
+ const h=r.header||{},b=r.body,sens=sensorsOf([r]);const cpItems=[...new Set(r.checkpoints.flatMap(c=>c.items.map(i=>i.name)))];
+ const kv=(k,v,src)=>`<div><b>${esc(k)}</b>${v==null||v===''?'<span class="hint">LOG 未記錄</span>':esc(v)}${src?`<span class="src">${esc(src)}</span>`:''}</div>`;
+ return`<section class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">單筆詳細</h2><label class="hint">紀錄 <select id="runSel">${runs.map(x=>`<option value="${esc(x.id)}" ${x.id===r.id?'selected':''}>${esc(x.serial)} · ${esc(x.start)} · ${esc(x.result)}</option>`).join('')}</select></label></div>
+ <div class="row" style="margin:8px 0">${pill(r.result)}${r.codes.map(c=>`<span class="pill code">${esc(c)}</span>`).join('')}<span class="hint">${esc(r.fileName)}</span></div>
+ <div class="kv">${kv('序號',r.serial,r.src.serial)}${kv('結果',r.result,r.src.result)}${kv('開始',r.start,r.src.start)}${kv('結束',r.end,r.src.end)}${kv('實際時數',r.durationH==null?null:fmt(r.durationH,2)+' hr','結束 − 開始')}${kv('預定時數',r.planned==null?null:`${r.planned} s（${fmt(r.planned/3600,2)} hr）`,'Test Duration')}${kv('完成率',r.completion==null?null:fmt(r.completion*100,1)+'%','實際 ÷ 預定')}
+ ${kv('Header 開始 / 結束',r.header?`${h.start} / ${h.end}`:null,'Header 第 3、4 行')}${kv('Header 第 1 行',h.line1,'原文，未解讀')}${kv('Header 第 2 行',h.line2,'原文，未解讀')}${kv('Header 第 6 行（代碼）',h.line6,'原文')}
+ ${kv('Customer',b.customer)}${kv('Model / SKU',(b.model||'—')+' / '+(b.sku||'—'))}${kv('Tool Version',b.tool)}${kv('Test Station',b.station)}${kv('UBOOT / IMAGE',`${b.uboot??'—'} / ${b.image??'—'}`)}${kv('Check SN',b.checkSN)}</div>
+ ${r.warnings.length?`<div class="alert">${r.warnings.map(esc).join('<br>')}</div>`:''}</section>
+ <section class="panel"><h2>全部溫度項目</h2><div class="hint">X = 燒機經過時間；虛線直線 = Test end at 時間${r.result==='FAIL'?'（RESULT FAIL）':''}。滑過圖面查看同一時刻各項讀值。</div><div id="runChart"></div>
+ <div class="legend">${sens.map((k,i)=>`<span><i class="key" style="background:${SLOTS[i%8]}"></i>${esc(sensorLabel(k))}</span>`).join('')}<span><i class="key" style="background:${C.crit}"></i>紅圈 = LOG error 標記</span></div>
+ <details style="margin-top:8px"><summary>取樣明細表（${r.samples.length} 筆）</summary><div class="tablewrap"><table><thead><tr><th>LOG 行</th><th>時間</th><th class="num">經過</th>${sens.map(k=>`<th class="num">${esc(sensorLabel(k))}</th>`).join('')}</tr></thead><tbody>${r.samples.map(s=>`<tr><td>${s.line}</td><td>${esc(s.tm)}</td><td class="num">${hLabel(s.h)}</td>${sens.map(k=>`<td class="num">${fmt(s.v[k],1)}${s.e[k]?' <span class="pill fail">error</span>':''}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details></section>
+ <section class="panel"><h2>週期檢查與結束事件</h2><div class="hint">綠 = OK、紅 = FAIL/NG；最右側虛線為 Test end at。結束訊息為 LOG 中最後一個檢查點與 RESULT 之間的原文。</div><div id="cpChart"></div>
+ ${r.endMsgs.length?`<div class="alert"><b>結束訊息（原文）</b><br>${r.endMsgs.map(m=>`第 ${m.line} 行：${esc(m.text)}`).join('<br>')}</div>`:''}</section>
+ <section class="panel"><h2>異常點（只列 LOG 明文標記）</h2>${r.issues.length?`<div class="tablewrap"><table><thead><tr><th>類別</th><th>內容</th><th>LOG 行</th></tr></thead><tbody>${r.issues.map(i=>`<tr><td>${esc(i.cat)}</td><td>${esc(i.text)}</td><td>${esc(i.lines.join(', '))}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">LOG 中沒有明文異常標記</div>'}</section>
+ <section class="panel"><h2>其他測項摘要</h2>${otherCards(r)}</section>`}
+function cpChart(el,r){const cps=r.checkpoints;const items=[...new Set(cps.flatMap(c=>c.items.map(i=>i.name)))];if(!cps.length){el.innerHTML='<div class="empty">此 LOG 沒有週期檢查點</div>';return}
+ const W=1000,rowH=30,T=10,B=44,L=120,R=20,H=T+B+rowH*items.length;const xmax=Math.max(...cps.map(c=>c.h),r.endH||0);const xt=hourTicks(0,xmax);const X=x=>L+(x-xt.min)/(xt.max-xt.min)*(W-L-R);
+ let s=`<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="週期檢查結果">`;
+ for(const v of xt.ticks)s+=`<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H-B}" stroke="${C.grid}" stroke-dasharray="2 3"/><text x="${X(v)}" y="${H-B+16}" text-anchor="middle" font-size="11" fill="${C.muted}">${hTick(v)}</text>`;
+ s+=`<text x="${L+(W-L-R)/2}" y="${H-6}" text-anchor="middle" font-size="12" fill="${C.muted}">燒機經過時間</text>`;
+ items.forEach((name,j)=>{const y=T+j*rowH+rowH/2;s+=`<text x="${L-10}" y="${y+4}" text-anchor="end" font-size="12" fill="${C.ink}">${esc(name)}</text><line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="${C.grid}"/>`;
+  for(const c of cps){const it=c.items.find(i=>i.name===name);if(!it)continue;const ok=it.state==='PASS';s+=`<circle cx="${X(c.h)}" cy="${y}" r="5" fill="${ok?C.good:C.crit}" stroke="#fff" stroke-width="1.5"/><circle cx="${X(c.h)}" cy="${y}" r="10" fill="transparent" data-tip="${esc(`${name} ...${it.raw}\n${c.tm}（燒機 ${hLabel(c.h)}）\nLOG 第 ${c.line} 行`)}"/>`}});
+ if(Number.isFinite(r.endH)){const x=X(r.endH);s+=`<line x1="${x}" x2="${x}" y1="${T}" y2="${H-B}" stroke="${r.result==='FAIL'?C.crit:C.muted}" stroke-width="2" stroke-dasharray="4 3"/><rect x="${x-9}" y="${T}" width="18" height="${H-T-B}" fill="transparent" data-tip="${esc(`Test end at ${r.end}（燒機 ${hLabel(r.endH)}）\nRESULT ${r.result}${r.endMsgs.length?'\n'+r.endMsgs.map(m=>m.text).join('\n'):''}`)}"/>`}
+ el.innerHTML=s+'</svg>'}
+function afterRun(){const r=S.runs.get(S.runId);if(!r||!$('#runChart'))return;const sens=sensorsOf([r]);
+ lineChart($('#runChart'),{series:sens.map((k,i)=>({id:k,label:sensorLabel(k),color:SLOTS[i%8],points:r.samples.filter(s=>Number.isFinite(s.v[k])&&Number.isFinite(s.h)).map(s=>({x:s.h,y:s.v[k],err:!!s.e[k],tm:s.tm}))})),limit:S.settings.limits[S.sensor],end:Number.isFinite(r.endH)?[{x:r.endH,color:r.result==='FAIL'?C.crit:C.muted}]:null,height:340});
+ cpChart($('#cpChart'),r)}
+/* --- 其他測項 --- */
+function otherSummary(r){const f=r.fio,m=r.mem,c=r.cpu,n=r.net;const sp=f&&f.speeds[0],job=f&&f.jobs[0];
+ return{cpu:c?{status:c.status,hogs:c.hogs,completed:c.completedS}:null,mem:m?{status:m.status,loops:m.loops.length,last:m.loops.length?m.loops[m.loops.length-1].items:null,bad:m.bad.length,want:m.wantMB}:null,
+ fio:f?{status:f.status,speed:sp&&sp.v,bench:sp&&sp.bench,sstatus:sp&&sp.status,rw:sp&&sp.rw,iops:job&&job.iops,bw:job?`${job.bw} ${job.bwUnit}`:null,clat:f.clat,p99:f.p99,bwStat:f.bwStat,signal:f.signal,util:f.util,bwMax:mib(f.bwStat,'max'),iopsMax:f.iopsStat?f.iopsStat.max:null}:null,
+ net:n?{status:n.status,pings:n.pings,links:n.links,iperf:n.iperf,ethErr:n.eth.length?n.eth.reduce((a,e)=>a+e.errs.reduce((x,y)=>x+y.v,0),0):null}:null}}
+function otherCards(r){const o=otherSummary(r);const na='<span class="hint">LOG 未記錄</span>';const st=s=>s?pill(s):na;
+ return`<div class="kv">
+ <div><b>CPU</b>${o.cpu?st(o.cpu.status)+` ${esc(o.cpu.hogs||'')}；${o.cpu.completed!=null?`完成訊息：successful run completed in ${o.cpu.completed}s`:'LOG 無完成訊息'}`:na}</div>
+ <div><b>Memory</b>${o.mem?st(o.mem.status)+` memtester ${o.mem.want??'—'}MB；Loop 標題 ${o.mem.loops} 個（最後一個記錄 ${o.mem.last??0} 項）；非 ok 項目 ${o.mem.bad}`:na}</div>
+ <div><b>FIO</b>${o.fio?st(o.fio.status)+` ${o.fio.rw||''} Speed ${o.fio.speed??'—'}（benchmark ${o.fio.bench??'—'}）；IOPS ${o.fio.iops??'—'}；BW ${esc(o.fio.bw||'—')}；clat avg/max ${o.fio.clat?`${o.fio.clat.avg}/${o.fio.clat.max} ${o.fio.clat.unit}`:'—'}；p99 ${o.fio.p99??'—'}；頻寬峰值 ${fmt(o.fio.bwMax,1)} MiB/s、IOPS 峰值 ${o.fio.iopsMax??'—'}（fio 取樣統計最大值，LOG 未記錄發生時間）${o.fio.signal?`；fio: terminating on signal ${o.fio.signal}`:''}`:na}</div>
+ <div><b>Network</b>${o.net?st(o.net.status)+' '+o.net.pings.map(p=>`${esc(p.pair)}: loss ${p.loss??'—'}%，avg ${p.avg??'—'} ms`).join('；')+(o.net.iperf.length?'；iperf '+o.net.iperf.map(i=>`${esc(i.pair)} ${i.rate??'—'} ${esc(i.unit||'')}`).join('，'):'；LOG 無 iperf 結果')+(o.net.ethErr!=null?`；eth error 合計 ${o.net.ethErr}`:'；LOG 無 eth error 計數'):na}</div></div>
+ <div class="note">網路 ping 值記錄在 Network Stress 區段，LOG 未附量測時間；完成率 ${r.completion==null?'—':fmt(r.completion*100,1)+'%'}，比較不同紀錄時請一併參考。</div>`}
+function viewOther(runs){return`<section class="panel"><h2>其他測項（第二優先）</h2><div class="hint">只列 LOG 明文數值；「—」表示 LOG 未記錄。完成率可協助判斷數值是否來自中途中斷的測試。</div>
+ <div class="tablewrap"><table><thead><tr><th>序號 / 開始</th><th>結果</th><th class="num">完成率</th><th>CPU</th><th class="num">Mem Loop</th><th class="num">Mem 非 ok</th><th class="num">FIO Speed / bench</th><th class="num">FIO IOPS</th><th class="num">bw 峰值<br>MiB/s</th><th class="num">IOPS 峰值</th><th class="num">clat avg / max</th><th class="num">clat p99</th><th>FIO 中斷</th><th>ping avg（ms）/ loss</th><th>iperf</th><th class="num">eth error 合計</th></tr></thead><tbody>
+ ${runs.map(r=>{const o=otherSummary(r);return`<tr class="click" data-run="${esc(r.id)}"><td>${esc(r.serial)}<div class="hint">${esc(r.start)}</div></td><td>${pill(r.result)}</td><td class="num">${r.completion==null?'—':fmt(r.completion*100,1)+'%'}</td><td>${o.cpu?esc(o.cpu.status)+(o.cpu.completed!=null?' · 完成':' · 無完成訊息'):'—'}</td><td class="num">${o.mem?o.mem.loops:'—'}</td><td class="num">${o.mem?o.mem.bad:'—'}</td><td class="num">${o.fio&&o.fio.speed!=null?`${o.fio.speed} / ${o.fio.bench}`:'—'}</td><td class="num">${o.fio?.iops??'—'}</td><td class="num">${fmt(o.fio?.bwMax,1)}</td><td class="num">${o.fio?.iopsMax??'—'}</td><td class="num">${o.fio?.clat?`${o.fio.clat.avg} / ${o.fio.clat.max} ${o.fio.clat.unit}`:'—'}</td><td class="num">${o.fio?.p99??'—'}</td><td>${o.fio?.signal?'signal '+o.fio.signal:'—'}</td><td>${o.net?o.net.pings.map(p=>`${esc(p.pair)}: ${p.avg??'—'} / ${p.loss??'—'}%`).join('<br>'):'—'}</td><td>${o.net&&o.net.iperf.length?o.net.iperf.map(i=>`${esc(i.pair)}: ${i.rate} ${esc(i.unit)}`).join('<br>'):'—'}</td><td class="num">${o.net?.ethErr??'—'}</td></tr>`}).join('')||'<tr><td colspan="16" class="empty">沒有紀錄</td></tr>'}</tbody></table></div></section>`}
+/* --- 設備歷程 --- */
+function viewUnit(runs){const by=new Map();for(const r of runs){if(!by.has(r.serial))by.set(r.serial,[]);by.get(r.serial).push(r)}const key=S.sensor;
+ const list=[...by.entries()].map(([sn,a])=>{const fi=a.findIndex(r=>r.result==='FAIL'),pi=a.findIndex(r=>r.result==='PASS');const fp=fi>=0&&a.slice(fi+1).some(r=>r.result==='PASS');const pf=pi>=0&&a.slice(pi+1).some(r=>r.result==='FAIL');return{sn,a,fp,pf}}).sort((x,y)=>(y.fp+y.pf)-(x.fp+x.pf)||y.a.length-x.a.length||x.sn.localeCompare(y.sn));
+ return`<section class="panel"><h2>設備歷程（依序號，時間由舊到新）</h2><div class="hint">標記規則：「FAIL 後複測 PASS」= 有 FAIL 紀錄之後出現 PASS；「PASS 後又 FAIL」= 有 PASS 之後再出現 FAIL。${key?`每格顯示 ${esc(sensorLabel(key))} 最高 / 穩態平均。`:'選擇單一溫度項目可在每格顯示最高 / 穩態平均。'}點格子開啟單筆。</div>
+ <div class="tablewrap"><table><thead><tr><th>序號</th><th class="num">次數</th><th>標記</th><th>歷程</th></tr></thead><tbody>${list.map(u=>`<tr><td>${esc(u.sn)}</td><td class="num">${u.a.length}</td><td>${u.fp?'<span class="pill flag">⚠ FAIL 後複測 PASS</span> ':''}${u.pf?'<span class="pill flag">⚠ PASS 後又 FAIL</span>':''}${!u.fp&&!u.pf?'<span class="hint">—</span>':''}</td><td><div class="chips">${u.a.map((r,i)=>{const m=key?metrics(r,key):null;return`<div class="chip" data-run="${esc(r.id)}">${pill(r.result)} 第 ${i+1} 次 <span class="hint">${esc(r.start.slice(0,16))}</span><br>${r.codes.map(c=>`<span class="pill code">${esc(c)}</span> `).join('')}${fmt(r.durationH,1)} hr · ${m?`${fmt(m.max)} / ${fmt(m.steadyAvg)}`:(key?'無溫度':'')}</div>`}).join('')}</div></td></tr>`).join('')||'<tr><td colspan="4" class="empty">沒有紀錄</td></tr>'}</tbody></table></div></section>
+ <section class="panel"><h2>流水序號缺號分析</h2><div class="hint">依「英數前綴 + 結尾數字」分組，只檢查篩選範圍內序號最小值到最大值之間的缺號。</div>${missingReport(runs)}</section>`}
+function missingReport(runs){const g=new Map();for(const r of runs){const m=/^(.*?)(\d+)$/.exec(r.serial);if(!m)continue;if(!g.has(m[1]))g.set(m[1],{w:m[2].length,n:new Set()});const x=g.get(m[1]);x.w=Math.max(x.w,m[2].length);x.n.add(+m[2])}
+ let out='';for(const[p,x]of g){const n=[...x.n].sort((a,b)=>a-b),gaps=[];for(let i=1;i<n.length;i++)if(n[i]-n[i-1]>1)gaps.push([n[i-1]+1,n[i]-1]);const pad=v=>String(v).padStart(x.w,'0');
+  out+=`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(p)}${pad(n[0])} – ${esc(p)}${pad(n[n.length-1])}</b>：已匯入 ${n.length} 個，${gaps.length?`缺 ${gaps.reduce((a,[l,h])=>a+h-l+1,0)} 個：<span style="color:${C.crit}">${gaps.slice(0,60).map(([l,h])=>l===h?pad(l):pad(l)+'–'+pad(h)).map(esc).join('、')}${gaps.length>60?'…':''}</span>`:'無缺號'}</div>`}
+ return out||'<div class="empty">沒有可分析的序號</div>'}
+/* --- 失敗統計 --- */
+function viewFail(runs){const fails=runs.filter(r=>r.result==='FAIL'),nf=fails.length;const cnt=(arr)=>{const m=new Map();for(const k of arr)m.set(k,(m.get(k)||0)+1);return[...m.entries()].map(([label,n])=>({label,n})).sort((a,b)=>b.n-a.n)};
+ const codes=cnt(fails.flatMap(r=>r.codes.length?r.codes:['（無代碼）'])),secs=cnt(fails.flatMap(r=>{const f=r.sections.filter(s=>s.status==='FAIL').map(s=>s.title);return f.length?f:['（無 [Fail] 區段）']}));
+ const errSens=cnt(fails.flatMap(r=>[...new Set(r.samples.flatMap(s=>Object.keys(s.e)))].map(sensorLabel)));
+ const msgs=cnt(fails.flatMap(r=>r.endMsgs.map(m=>m.text.replace(/^\/\S*\/([^\/\s]+)/,'…/$1'))));
+ const durs=fails.filter(r=>Number.isFinite(r.durationH)).map(r=>r.durationH).sort((a,b)=>a-b);
+ return`<section class="panel"><h2>失敗統計（篩選範圍內 FAIL ${nf} 筆）</h2>${nf?'':'<div class="empty">沒有 FAIL 紀錄</div>'}
+ <h3>失敗代碼（Header 第 6 行原文）</h3>${bars(codes,nf)}<h3>[Fail] 區段</h3>${bars(secs,nf)}<h3>LOG error 標記的溫度項目（每筆紀錄計一次）</h3>${bars(errSens,nf)}
+ <h3>結束訊息（路徑目錄以 …/ 省略）</h3>${bars(msgs,nf)}</section>
+ <section class="panel"><h2>FAIL 紀錄的實際時數分布</h2><div class="hint">時數 = Test end at − 開始時間。每個菱形為一筆 FAIL；滑過查看。${durs.length?`最短 ${fmt(durs[0],2)} hr、中位數 ${fmt(durs.length%2?durs[(durs.length-1)/2]:(durs[durs.length/2-1]+durs[durs.length/2])/2,2)} hr、最長 ${fmt(durs[durs.length-1],2)} hr（n=${durs.length}）`:''}</div><div id="failStrip"></div></section>`}
+function afterFail(runs){const el=$('#failStrip');if(!el)return;stripChart(el,{points:runs.filter(r=>r.result==='FAIL'&&Number.isFinite(r.durationH)).map(r=>({x:r.durationH,id:r.id,tip:`${fmt(r.durationH,2)} hr · ${r.serial}\n開始 ${r.start}\n${r.codes.join(';')||'（無代碼）'}`}))})}
+/* --- 採集紀錄 --- */
+function viewImport(runs){const fields=[['serial','序號'],['start','開始'],['end','結束'],['result','結果'],['planned','預定時數'],['samples','溫度取樣'],['checkpoints','週期檢查'],['fio','FIO'],['mem','Memory'],['cpu','CPU'],['net','Network']];
+ const has=(r,k)=>k==='samples'?r.samples.length>0:k==='checkpoints'?r.checkpoints.length>0:k==='result'?r.result!=='UNKNOWN':r[k]!=null;
+ return`<section class="panel"><h2>匯入批次</h2>${S.imports.length?`<div class="tablewrap"><table><thead><tr><th>時間</th><th class="num">掃描</th><th class="num">新增</th><th class="num">重複略過</th><th class="num">無法採用</th><th class="num">讀取失敗</th><th>無法採用的檔案</th></tr></thead><tbody>${S.imports.slice().reverse().map(b=>`<tr><td>${esc(b.at)}</td><td class="num">${b.scanned}</td><td class="num">${b.added}</td><td class="num">${b.dup}</td><td class="num">${b.rejected.length}</td><td class="num">${b.readErr}</td><td>${b.rejected.slice(0,30).map(x=>`${esc(x.name)}：${esc(x.reason)}`).join('<br>')||'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">本次開啟尚未匯入檔案（從瀏覽器採集庫載入的紀錄不列在此）</div>'}</section>
+ <section class="panel"><h2>欄位涵蓋率（篩選範圍 ${runs.length} 筆）</h2><div class="tablewrap"><table><thead><tr>${fields.map(f=>`<th class="num">${f[1]}</th>`).join('')}</tr></thead><tbody><tr>${fields.map(([k])=>{const n=runs.filter(r=>has(r,k)).length;return`<td class="num">${n}/${runs.length}</td>`}).join('')}</tr></tbody></table></div></section>
+ <section class="panel"><h2>解析警告</h2>${runs.some(r=>r.warnings.length)?`<div class="tablewrap"><table><thead><tr><th>序號 / 開始</th><th>檔案</th><th>警告</th></tr></thead><tbody>${runs.filter(r=>r.warnings.length).map(r=>`<tr class="click" data-run="${esc(r.id)}"><td>${esc(r.serial)}<div class="hint">${esc(r.start)}</div></td><td>${esc(r.fileName)}</td><td>${r.warnings.map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">沒有警告</div>'}</section>`}
+/* --- 設定 --- */
+function viewSettings(){const sens=sensorsOf(allRuns());
+ return`<section class="panel"><h2>分析設定</h2><div class="row"><label>穩態起算時間（開始後，hr） <input type="number" id="setSteady" min="0" step="0.25" value="${S.settings.steadyH}" style="width:90px"></label></div>
+ <h3>溫度門檻（規格值，由使用者填入；留空則不計算餘裕、不畫門檻線）</h3><div class="row">${sens.map(k=>`<label>${esc(sensorLabel(k))} <input type="number" step="0.5" data-limit="${esc(k)}" value="${Number.isFinite(S.settings.limits[k])?S.settings.limits[k]:''}" style="width:80px"></label>`).join('')||'<span class="hint">匯入資料後顯示溫度項目</span>'}</div>
+ <div class="hint" style="margin-top:6px">設定保存在此瀏覽器 localStorage。</div></section>
+ <section class="panel"><h2>判讀規則（不推測原則）</h2><div class="hint" style="font-size:13px;line-height:1.8">
+ <b>欄位來源優先順序</b>：序號 Serial Number → 標準檔名；開始 Start Test Time → Header 第 3 行；結束 Test end at → Header 第 4 行；結果 RESULT 行 → Header 第 5 行 → 檔名。都沒有就標「未判定」，不會從全文關鍵字推斷。各欄位來源顯示在單筆詳細。<br>
+ <b>Header 第 1、2、7 行</b>只顯示原文，不解讀意義。<b>失敗代碼</b>取 Header 第 6 行以「;」分隔的原文。<br>
+ <b>溫度取樣</b>只取 Hardware Monitor 區段內「時間戳 + 名稱: 數值」；行尾有 error 視為 LOG 的超限標記。LOG 數值未附單位，畫面以 °C 標示。<br>
+ <b>經過時間</b> = 取樣時間 − 開始時間。<b>穩態</b> = 經過時間 ≥ 穩態起算時間的取樣；穩態平均、最小、最大、樣本標準差（n−1）都只用這些取樣。<br>
+ <b>與板溫差</b> = 穩態取樣中，同一時間戳的（該項目 − 板溫）平均。<b>餘裕</b> = 設定門檻 − 最高值（或穩態平均）。<br>
+ <b>異常點</b>只收：[Fail] 區段、週期檢查非 OK、結束訊息原文、HWM 區段非數值行、溫度 error 標記、memtester 非 ok、packet loss > 0、eth error 計數 > 0、Check … 非 Pass、FIO Speed 非 Pass、Header 失敗代碼。值為 0 的錯誤計數不列入。<br>
+ <b>首筆 PASS 率</b>：篩選範圍內每台設備最早一筆為 PASS 的比例。<b>重複判定</b>：序號 + 開始時間相同視為同一筆。<br>
+ <b>採集庫</b>：只保存解析結果，不保存 LOG 原文；可匯出 JSON 帶到其他電腦匯入。</div></section>`}
+/* --- 主渲染 --- */
+function render(){refreshFilterOptions();const runs=filtered();$('#fCount').textContent=`符合 ${runs.length} / ${S.runs.size} 筆`;renderKpis(runs);
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
+ const v=$('#view');if(!S.runs.size&&!['settings','import'].includes(S.tab)){v.innerHTML='<div class="panel empty">匯入 LOG 或採集庫 JSON 後開始分析。</div>';return}
+ const map={temp:[viewTemp,afterTemp],overlay:[viewOverlay,afterOverlay],run:[viewRun,afterRun],unit:[viewUnit],fail:[viewFail,afterFail],other:[viewOther],import:[viewImport],settings:[viewSettings]};
+ const [fv,fa]=map[S.tab];v.innerHTML=fv(runs);if(fa)fa(runs)}
+const renderSoon=debounce(render,150);
+/* --- 事件 --- */
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-tab]');if(!b)return;S.tab=b.dataset.tab;hideTip();render()});
+$('#fSensor').addEventListener('change',e=>{S.sel=e.target.value;render()});
+$('#kpis').addEventListener('click',e=>{const c=e.target.closest('[data-sel]');if(c){S.sel=c.dataset.sel;render()}});
+['fSerialSel','fModel','fCode','fFrom','fTo','fPass','fFail','fUnk'].forEach(id=>$('#'+id).addEventListener('change',render));
+$('#fSerial').addEventListener('input',renderSoon);
+$('#fReset').addEventListener('click',()=>{$('#fSerialSel').value='ALL';$('#fSerial').value='';$('#fModel').value='ALL';$('#fCode').value='ALL';$('#fFrom').value='';$('#fTo').value='';['fPass','fFail','fUnk'].forEach(i=>$('#'+i).checked=true);render()});
+const view=$('#view');
+view.addEventListener('click',e=>{const s=e.target.closest('[data-sort]');if(s){const k=s.dataset.sort;S.sort=S.sort.k===k?{k,d:-S.sort.d}:{k,d:1};render();return}
+ const a=e.target.closest('[data-act]');if(a){const runs=filtered();if(a.dataset.act==='ovAll')for(const r of runs)ovAdd(r.id);if(a.dataset.act==='ovNone'){S.ovSel=[];S.ovSlot.clear();S.baseId=null;S.ovCleared=true}render();return}
+ if(e.target.closest('input,select,label'))return;const sl=e.target.closest('[data-sel]');if(sl){S.sel=sl.dataset.sel;render();return}const r=e.target.closest('[data-run]');if(r){S.runId=r.dataset.run;S.tab='run';hideTip();render();scrollTo({top:$('#tabs').offsetTop-60,behavior:'smooth'})}});
+view.addEventListener('change',e=>{const t=e.target;
+ if(t.id==='metricSel'){S.metric=t.value;render()}else if(t.id==='tmetricSel'){S.tmetric[S.test]=t.value;render()}else if(t.id==='ovColor'){S.colorMode=t.value;render()}else if(t.id==='ovBase'){S.baseId=t.value;render()}else if(t.id==='runSel'){S.runId=t.value;render()}
+ else if(t.dataset.ov){if(t.checked)ovAdd(t.dataset.ov);else ovDel(t.dataset.ov);if(!S.ovSel.includes(S.baseId))S.baseId=S.ovSel[0]||null;render()}
+ else if(t.id==='setSteady'){const v=parseFloat(t.value);if(Number.isFinite(v)&&v>=0){S.settings.steadyH=v;mCache.clear();saveSettings();render()}}
+ else if(t.dataset.limit){const v=parseFloat(t.value);if(Number.isFinite(v))S.settings.limits[t.dataset.limit]=v;else delete S.settings.limits[t.dataset.limit];mCache.clear();saveSettings();render()}});
+/* syncOverlay 在使用者按「清除」後不要自動全選 */
+const _sync=syncOverlay;syncOverlay=function(runs){if(S.ovCleared){const ids=new Set(runs.map(r=>r.id));S.ovSel=S.ovSel.filter(id=>ids.has(id));if(S.ovSel.length)S.ovCleared=false;return}_sync(runs)};
+/* --- 匯入 --- */
+function verLt(a,b){const x=String(a||'0').split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return(x[i]||0)<(y[i]||0)}return false}
+function readBlobText(blob){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||''));fr.onerror=()=>rej(fr.error);fr.readAsText(blob)})}
+async function addFiles(list,diag){const all=[...list],files=all.filter(f=>/\.(txt|log)$/i.test(f.name));if(!files.length){$('#filemsg').textContent=`找不到 .txt 或 .log 檔案${diag&&diag.length?'（'+diag.join('；')+'）':all.length?'（收到：'+all.slice(0,5).map(f=>f.name).join('、')+'）':''}；也可改用「匯入資料夾」按鈕`;return}
+ const batch={at:new Date().toLocaleString(),scanned:files.length,added:0,upd:0,dup:0,rejected:[],readErr:0};const fresh=[];
+ for(let i=0;i<files.length;i++){const f=files[i],name=f.webkitRelativePath||f.name;try{const txt=typeof f.text==='function'?await f.text():await readBlobText(f);const r=BI.parse(name,txt);
+  if(r.reject){batch.rejected.push({name,reason:r.reject});continue}if(fresh.some(x=>x.id===r.id)){batch.dup++;continue}const old=S.runs.get(r.id);if(old){if(verLt(old.parserVersion,BI.VERSION))batch.upd++;else{batch.dup++;continue}}r.importedAt=batch.at;fresh.push(r)}catch(err){batch.readErr++}
+  if((i+1)%25===0){$('#filemsg').textContent=`正在讀取 ${i+1}/${files.length}…`;await new Promise(r=>setTimeout(r))}}
+ for(const r of fresh)S.runs.set(r.id,r);batch.added=fresh.length-batch.upd;S.imports.push(batch);mCache.clear();
+ if(S.persist&&fresh.length)try{await DB.put(fresh)}catch(e){batch.dbErr=String(e)}
+ $('#filemsg').textContent=`掃描 ${batch.scanned} 個；新增 ${batch.added}；${batch.upd?`以新版解析器更新 ${batch.upd}；`:''}重複略過 ${batch.dup}；無法採用 ${batch.rejected.length}；讀取失敗 ${batch.readErr}。採集庫累計 ${S.runs.size} 筆${S.persist?(batch.dbErr?'（瀏覽器保存失敗：'+batch.dbErr+'）':'，已保存在此瀏覽器'):''}。`;render()}
+function entryFile(en){return new Promise((res,rej)=>en.file(res,rej))}
+function entryBatch(rd){return new Promise((res,rej)=>rd.readEntries(res,rej))}
+async function readEntry(en,base=''){if(en.isFile){const f=await entryFile(en);return[{name:f.name,webkitRelativePath:base+f.name,text:()=>readBlobText(f)}]}if(!en.isDirectory)return[];const rd=en.createReader(),kids=[];while(true){const b=await entryBatch(rd);if(!b.length)break;kids.push(...b)}const out=[];for(const k of kids)out.push(...await readEntry(k,base+en.name+'/'));return out}
+/* 拖放：必須在 drop 事件當下同步取得所有項目的 handle / entry，之後才能非同步讀取 */
+function grabDrop(dt){const files=[...(dt.files||[])];const items=[...(dt.items||[])].filter(i=>i.kind==='file').map((i,idx)=>{let entry=null,handle=null;
+ try{handle=i.getAsFileSystemHandle?i.getAsFileSystemHandle():null;if(handle&&handle.catch)handle.catch(()=>{})}catch{handle=null}
+ try{entry=i.webkitGetAsEntry?i.webkitGetAsEntry():null}catch{entry=null}return{entry,handle,file:files[idx]||null}});return{files,items}}
+async function walkHandle(h,base=''){if(h.kind==='file'){const f=await h.getFile();return[{name:f.name,webkitRelativePath:base+f.name,text:()=>readBlobText(f)}]}const out=[];for await(const ch of h.values())out.push(...await walkHandle(ch,base+h.name+'/'));return out}
+async function collectDropped(g){const out=[],diag=[];if(!g.items.length)return{files:g.files,diag};
+ for(const it of g.items){let done=false;
+  if(it.handle){try{const h=await it.handle;if(h){out.push(...await walkHandle(h));done=true;if(h.kind==='directory')diag.push(`資料夾 ${h.name}`)}}catch(e){diag.push(`新版 API 讀取失敗（${e&&e.name||e}）`)}}
+  if(!done&&it.entry){try{if(it.entry.isDirectory){out.push(...await readEntry(it.entry));diag.push(`資料夾 ${it.entry.name}`)}else out.push(await entryFile(it.entry));done=true}catch(e){diag.push(`舊版 API 讀取失敗（${e&&e.name||e}）`)}}
+  if(!done&&it.file){out.push(it.file);diag.push(`${it.file.name}（以單一檔案處理）`)}}
+ return{files:out,diag}}
+$('#bFiles').onclick=()=>$('#files').click();$('#bFolder').onclick=()=>$('#folder').click();
+$('#files').onchange=e=>{addFiles(e.target.files);e.target.value=''};$('#folder').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+$('#drop').onclick=()=>$('#files').click();$('#drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#files').click()}};
+document.addEventListener('dragover',e=>{if([...(e.dataTransfer?.types||[])].includes('Files')){e.preventDefault();$('#drop').classList.add('drag')}});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#drop').classList.remove('drag')});
+document.addEventListener('drop',e=>{if(![...(e.dataTransfer?.types||[])].includes('Files'))return;e.preventDefault();$('#drop').classList.remove('drag');const g=grabDrop(e.dataTransfer);$('#filemsg').textContent=`正在讀取拖放的 ${g.items.length||g.files.length} 個項目…`;collectDropped(g).then(({files,diag})=>addFiles(files,diag)).catch(err=>{$('#filemsg').textContent='拖放讀取失敗：'+(err&&err.message||err)+'；請改用「匯入資料夾」按鈕'})});
+/* --- 採集庫 JSON / 清空 / 保存 --- */
+$('#bDbExport').onclick=()=>{if(!S.runs.size)return;const d=new Date(),p=n=>String(n).padStart(2,'0');download(`bi_collector_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`,JSON.stringify({format:'bi-collector',parserVersion:BI.VERSION,exportedAt:d.toISOString(),runs:allRuns()}),'application/json')};
+$('#bDbImport').onclick=()=>$('#dbfile').click();
+$('#dbfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const j=JSON.parse(await f.text());if(j.format!=='bi-collector'||!Array.isArray(j.runs))throw new Error('不是採集庫格式');let add=0,dup=0;const fresh=[];for(const r of j.runs){if(!r||!r.id||!Array.isArray(r.samples))continue;if(S.runs.has(r.id)){dup++;continue}S.runs.set(r.id,r);fresh.push(r);add++}
+ if(S.persist&&fresh.length)try{await DB.put(fresh)}catch{}mCache.clear();$('#filemsg').textContent=`採集庫 JSON：新增 ${add} 筆、重複略過 ${dup} 筆（檔案解析器版本 ${j.parserVersion||'未知'}）。累計 ${S.runs.size} 筆。`;render()}catch(err){$('#filemsg').textContent='匯入採集庫失敗：'+err.message}};
+$('#bClear').onclick=async()=>{if(!S.runs.size)return;if(!confirm(`確定清空採集庫的 ${S.runs.size} 筆紀錄？${S.persist?'此瀏覽器保存的資料也會一併刪除。':''}建議先匯出採集庫 JSON。`))return;S.runs.clear();S.ovSel=[];S.ovSlot.clear();mCache.clear();if(S.persist)try{await DB.clear()}catch{}$('#filemsg').textContent='採集庫已清空';render()};
+$('#persist').checked=S.persist;
+$('#persist').onchange=async e=>{S.persist=e.target.checked;saveSettings();if(S.persist){try{await DB.put(allRuns());$('#filemsg').textContent=`已將 ${S.runs.size} 筆保存到此瀏覽器`}catch(err){$('#filemsg').textContent='此瀏覽器無法使用 IndexedDB：'+err.message+'；請改用匯出採集庫 JSON'}}else{try{await DB.clear()}catch{}$('#filemsg').textContent='已停止保存，並刪除此瀏覽器中的保存資料（畫面上的紀錄仍在）'}};
+/* --- CSV --- */
+$('#bCsvRuns').onclick=()=>{const runs=filtered();if(!runs.length)return;const sens=sensorsOf(runs);const head=['檔案','序號','型號','SKU','開始','開始來源','結束','結束來源','結果','結果來源','失敗代碼','實際時數hr','預定秒數','完成率%','穩態起算hr'];
+ for(const k of sens){const n=sensorLabel(k);head.push(`${n}_取樣數`,`${n}_起始`,`${n}_最高`,`${n}_最高時間`,`${n}_最高經過hr`,`${n}_穩態n`,`${n}_穩態平均`,`${n}_穩態SD`,`${n}_穩態最小`,`${n}_穩態最大`,`${n}_與板溫差`,`${n}_error次數`,`${n}_首次error時間`,`${n}_首次error經過hr`,`${n}_門檻`,`${n}_餘裕_最高`,`${n}_餘裕_穩態`)}
+ head.push('異常點');const rows=runs.map(r=>{const a=[r.fileName,r.serial,r.body.model,r.body.sku,r.start,r.src.start,r.end,r.src.end,r.result,r.src.result,r.codes.join(';'),r.durationH==null?'':r.durationH.toFixed(3),r.planned??'',r.completion==null?'':(r.completion*100).toFixed(1),S.settings.steadyH];
+  for(const k of sens){const m=metrics(r,k)||{};const f=(v,d)=>Number.isFinite(v)?v.toFixed(d):'';a.push(m.n??0,f(m.first,1),f(m.max,1),m.maxTm||'',f(m.maxH,3),m.steadyN??0,f(m.steadyAvg,2),f(m.steadySd,3),f(m.steadyMin,1),f(m.steadyMax,1),f(m.dBoard,2),m.errN??0,m.firstErrTm||'',f(m.firstErrH,3),m.limit??'',f(m.marginMax,1),f(m.marginSteady,2))}
+  a.push(r.issues.map(i=>`[${i.cat}] ${i.text}`).join(' | '));return a});download('burnin_temperature_metrics.csv',toCsv([head,...rows]),'text/csv;charset=utf-8')};
+$('#bCsvSamples').onclick=()=>{const runs=filtered();if(!runs.length)return;const rows=[['序號','開始','結果','取樣時間','經過hr','溫度項目','讀值','LOG error 標記','LOG 行','檔案']];for(const r of runs)for(const s of r.samples)for(const k of Object.keys(s.v).sort(sensorOrder))rows.push([r.serial,r.start,r.result,s.tm,Number.isFinite(s.h)?s.h.toFixed(4):'',sensorLabel(k),s.v[k],s.e[k]?'error':'',s.line,r.fileName]);download('burnin_temperature_samples_long.csv',toCsv(rows),'text/csv;charset=utf-8')};
+$('#bCsvOther').onclick=()=>{const runs=filtered();if(!runs.length)return;const rows=[['序號','開始','結果','完成率%','CPU 狀態','CPU 完成秒數','Mem 狀態','Mem Loop 數','Mem 非ok','FIO 狀態','FIO Speed','FIO benchmark','FIO IOPS','FIO BW','FIO bw峰值MiB/s','FIO IOPS峰值','clat 單位','clat avg','clat max','clat p99','FIO signal','Network 狀態','ping','iperf','eth error 合計']];
+ for(const r of runs){const o=otherSummary(r);rows.push([r.serial,r.start,r.result,r.completion==null?'':(r.completion*100).toFixed(1),o.cpu?.status??'',o.cpu?.completed??'',o.mem?.status??'',o.mem?.loops??'',o.mem?.bad??'',o.fio?.status??'',o.fio?.speed??'',o.fio?.bench??'',o.fio?.iops??'',o.fio?.bw??'',o.fio?.bwMax==null?'':o.fio.bwMax.toFixed(1),o.fio?.iopsMax??'',o.fio?.clat?.unit??'',o.fio?.clat?.avg??'',o.fio?.clat?.max??'',o.fio?.p99??'',o.fio?.signal??'',o.net?.status??'',o.net?o.net.pings.map(p=>`${p.pair} avg ${p.avg} ms loss ${p.loss}%`).join(' | '):'',o.net?o.net.iperf.map(i=>`${i.pair} ${i.rate} ${i.unit}`).join(' | '):'',o.net?.ethErr??''])}
+ download('burnin_other_tests.csv',toCsv(rows),'text/csv;charset=utf-8')};
+/* --- 啟動：載入瀏覽器採集庫 --- */
+(async()=>{if(S.persist){try{const all=await DB.all();for(const r of all||[])if(r&&r.id)S.runs.set(r.id,r);if(S.runs.size)$('#filemsg').textContent=`已從此瀏覽器載入 ${S.runs.size} 筆紀錄`}catch(err){$('#filemsg').textContent='此瀏覽器無法讀取保存資料（'+err.message+'），可改用採集庫 JSON';S.persist=false;$('#persist').checked=false}}render()})();
+</script>
+</body></html>
