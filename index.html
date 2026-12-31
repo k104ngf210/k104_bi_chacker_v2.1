@@ -81,6 +81,10 @@ details summary{cursor:pointer;color:var(--blue);font-size:13px}
 .sbbar{background:#fff3c4;border:1px solid #f2c94c;color:#5c3b00;border-radius:8px;padding:8px 12px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .sbbar[hidden]{display:none!important}
 textarea{font:inherit}
+.lkbar{background:#eef4ff;border:1px solid #b2ccff;color:#1d2939;border-radius:8px;padding:8px 12px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lkbar[hidden]{display:none!important}.lkbar.bad{background:#fdecec;border-color:#f3a5a5}
+body.locked [data-dbact],body.locked [data-dbone="approve"],body.locked [data-dbone="reject"],body.locked .lkhide{display:none!important}
+#wmLayer{position:fixed;inset:0;pointer-events:none;z-index:900}
 </style></head>
 <body>
 <div id="landing" hidden><div class="lwrap"><h1>NCS-K104 測試採集分析</h1><p>請選擇要進入的分析器。兩者的資料、設定與匯出檔完全分開。</p>
@@ -89,12 +93,13 @@ textarea{font:inherit}
 <p class="lnote">檔案只在本機瀏覽器解析，不會上傳。進入後可由標題列切換分析器或返回入口。</p></div></div>
 <header class="top"><div><h1 id="appTitle">NCS-K104 · 燒機測試採集分析</h1></div><div class="modesw" role="group" aria-label="切換採集分析器"><button data-mode="home">入口</button><button data-mode="bi">燒機測試</button><button data-mode="ft">功能測試</button></div><span class="ver" id="ver"></span></header>
 <main class="wrap">
+<div class="lkbar" id="lkBar" hidden></div>
 <div class="sbbar" id="sbBar" hidden><b>沙盒檢視中</b><span id="sbBarTxt"></span><button class="btn sm" data-sb="exit">離開沙盒</button></div>
 <section class="panel">
  <div class="drop" id="drop" role="button" tabindex="0"><strong>拖放 LOG/TXT 檔案或資料夾到這裡</strong><small>檔案只在本機瀏覽器解析，不會上傳。相同 LOG（序號與開始時間相同，或檔案內容完全相同）只保留一筆；名稱為 tmp.txt 的檔案不匯入。</small></div>
  <div class="toolbar">
   <button class="btn primary" id="bFiles">匯入檔案</button><button class="btn" id="bFolder">匯入資料夾</button>
-  <span class="hint">｜採集庫</span>
+  <span class="hint" id="hDb">｜採集庫</span>
   <button class="btn" id="bDbExport">匯出採集庫 JSON</button><button class="btn" id="bDbImport">匯入採集庫 JSON</button>
   <label class="chk" title="解析結果與原始 LOG 保存在此瀏覽器的 IndexedDB，下次開啟時自動載入"><input type="checkbox" id="persist"> 保存在此瀏覽器</label>
   <button class="btn danger" id="bClear">清空採集庫</button>
@@ -117,7 +122,7 @@ textarea{font:inherit}
 </section>
 <section class="cards" id="kpis"></section>
 <nav class="tabs" id="tabs">
- <button data-tab="temp" class="on">項目分析</button><button data-tab="overlay">曲線疊圖</button><button data-tab="run">單筆詳細</button><button data-tab="unit">設備歷程</button><button data-tab="fail">失敗統計</button><button data-tab="other">其他測項</button><button data-tab="import">採集紀錄</button><button data-tab="settings">設定與判讀規則</button><button data-tab="db">LOG 資料庫</button><button data-tab="sb">沙盒檢視</button>
+ <button data-tab="temp" class="on">項目分析</button><button data-tab="overlay">曲線疊圖</button><button data-tab="run">單筆詳細</button><button data-tab="unit">設備歷程</button><button data-tab="fail">失敗統計</button><button data-tab="other">其他測項</button><button data-tab="import">採集紀錄</button><button data-tab="settings">設定與判讀規則</button><button data-tab="size">LOG 大小</button><button data-tab="wo">工單報告</button><button data-tab="db">LOG 資料庫</button><button data-tab="sb">沙盒檢視</button>
 </nav>
 <section id="view"></section>
 <div class="footer" id="footer">解析器依 NCS-K104 燒機（BI）LOG 格式撰寫。畫面數值皆來自 LOG 明文或由明文直接計算，計算方式見「設定與判讀規則」。請以原始 LOG 為最終依據。</div>
@@ -327,11 +332,16 @@ if(typeof module!=='undefined')module.exports=FT;
 <script>
 /* ===== 應用程式 ===== */
 const $=s=>document.querySelector(s);
+const APPV='3.7';
+// 本程式原始內容（產生唯讀檢視檔時使用；須在任何畫面變更前擷取）
+const PRISTINE='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
+// 唯讀檢視檔：內嵌資料存在時進入唯讀模式
+const LK=(()=>{const el=document.getElementById('lockedData');if(!el)return null;try{return JSON.parse(el.textContent)}catch{return{broken:true,mode:'bi'}}})();
 /* --- 模式：燒機測試（bi）/ 功能測試（ft）。兩者資料、設定、匯出完全分開，切換時重新載入頁面 --- */
-const HOME=!/^#(bi|ft)$/.test(location.hash);
-const MODE=(()=>{const h=location.hash.replace('#','');if(h==='ft'||h==='bi'){try{localStorage.setItem('k104-mode',h)}catch{}return h}try{return localStorage.getItem('k104-mode')==='ft'?'ft':'bi'}catch{return'bi'}})();
+const HOME=!LK&&!/^#(bi|ft)$/.test(location.hash);
+const MODE=LK?(LK.mode==='ft'?'ft':'bi'):(()=>{const h=location.hash.replace('#','');if(h==='ft'||h==='bi'){try{localStorage.setItem('k104-mode',h)}catch{}return h}try{return localStorage.getItem('k104-mode')==='ft'?'ft':'bi'}catch{return'bi'}})();
 const IS_FT=MODE==='ft',P=IS_FT?FT:BI;
-addEventListener('hashchange',()=>{const h=location.hash.replace('#','');if((h==='ft'||h==='bi')&&h!==MODE)location.reload();else if(h==='ft'||h==='bi')$('#landing').hidden=true});
+addEventListener('hashchange',()=>{if(LK)return;const h=location.hash.replace('#','');if((h==='ft'||h==='bi')&&h!==MODE)location.reload();else if(h==='ft'||h==='bi')$('#landing').hidden=true});
 /* --- 入口頁：沒有指定 #bi / #ft 時顯示；只讀取兩邊資料庫的筆數，不混用資料 --- */
 if(HOME){$('#landing').hidden=false;
  const cnt=name=>new Promise(res=>{try{const q=indexedDB.open(name,2);q.onupgradeneeded=()=>{const d=q.result;if(!d.objectStoreNames.contains('runs'))d.createObjectStore('runs',{keyPath:'id'});if(!d.objectStoreNames.contains('raw'))d.createObjectStore('raw',{keyPath:'id'})};q.onsuccess=()=>{try{const t=q.result.transaction('runs','readonly').objectStore('runs').count();t.onsuccess=()=>{res(t.result);q.result.close()};t.onerror=()=>res(null)}catch{res(null)}};q.onerror=()=>res(null)}catch{res(null)}});
@@ -345,15 +355,15 @@ const C={good:'#0aac23',crit:'#dc3c3d',unk:'#8a8a8a',grid:'#e7e7e7',axis:'#c2c2c
 const SEQ=['#cce3fd','#b6d5f8','#9dc8f7','#84b9f3','#6aabf1','#519ced','#338ced','#257de0','#2370cd','#1b64be'];
 const S={dbSt:'all',dbSel:new Set(),dbQ:'',dbF:'all',runs:new Map(),tab:IS_FT?'ft':'temp',ftSec:null,ftItem:null,sel:'',test:null,tmetric:{},sensor:null,metric:'steadyAvg',sort:{k:'start',d:1},ovSel:[],ovSlot:new Map(),colorMode:'run',baseId:null,runId:null,imports:[],persist:false,
  settings:{steadyH:1,limits:{},woQty:null}};
-$('#ver').textContent=IS_FT?'v3.6 · 功能測試解析器 '+FT.VERSION:'v3.6 · 燒機解析器 '+BI.VERSION;
+$('#ver').textContent=IS_FT?'v3.7 · 功能測試解析器 '+FT.VERSION:'v3.7 · 燒機解析器 '+BI.VERSION;
 document.querySelectorAll('.modesw button').forEach(b=>{b.classList.toggle('on',b.dataset.mode===MODE);b.onclick=()=>{if(b.dataset.mode==='home'){location.hash='home';location.reload();return}if(b.dataset.mode===MODE)return;try{localStorage.setItem('k104-mode',b.dataset.mode)}catch{}location.hash=b.dataset.mode;location.reload()}});
 $('#appTitle').textContent=IS_FT?'NCS-K104 · 功能測試採集分析':'NCS-K104 · 燒機測試採集分析';document.title=IS_FT?'NCS-K104 功能測試採集分析':'NCS-K104 燒機測試採集分析';
-if(IS_FT){$('#tabs').innerHTML='<button data-tab="ft" class="on">測項分析</button><button data-tab="rtc">RTC 讀取時間</button><button data-tab="run">單筆詳細</button><button data-tab="unit">設備歷程</button><button data-tab="fail">失敗統計</button><button data-tab="import">採集紀錄</button><button data-tab="settings">判讀規則</button><button data-tab="db">LOG 資料庫</button><button data-tab="sb">沙盒檢視</button>';
+if(IS_FT){$('#tabs').innerHTML='<button data-tab="ft" class="on">測項分析</button><button data-tab="rtc">RTC 讀取時間</button><button data-tab="run">單筆詳細</button><button data-tab="unit">設備歷程</button><button data-tab="fail">失敗統計</button><button data-tab="import">採集紀錄</button><button data-tab="settings">判讀規則</button><button data-tab="size">LOG 大小</button><button data-tab="wo">工單報告</button><button data-tab="db">LOG 資料庫</button><button data-tab="sb">沙盒檢視</button>';
  ['bCsvRuns','bCsvSamples','bCsvOther'].forEach(id=>$('#'+id).hidden=true);$('#fStationWrap').hidden=false;['bCsvFtSec','bCsvFtItems'].forEach(id=>$('#'+id).hidden=false);
  $('#footer').textContent='解析器依 NCS-K104 功能測試（BT / FT / FT2 / FT3 工站）LOG 格式撰寫。畫面數值皆來自 LOG 明文或由明文直接計算，計算方式見「判讀規則」。請以原始 LOG 為最終依據。'}
 /* --- 設定保存 --- */
 try{const s=JSON.parse(localStorage.getItem(IS_FT?'ft-settings':'bi2-settings')||'null');if(s){Object.assign(S.settings,s.settings||{});S.persist=!!s.persist}else S.persist=true}catch{S.persist=false}
-function saveSettings(){try{localStorage.setItem(IS_FT?'ft-settings':'bi2-settings',JSON.stringify({settings:S.settings,persist:S.persist}))}catch{}}
+function saveSettings(){if(LK)return;try{localStorage.setItem(IS_FT?'ft-settings':'bi2-settings',JSON.stringify({settings:S.settings,persist:S.persist}))}catch{}}
 /* --- IndexedDB 採集庫 --- */
 // runs：解析結果；raw：原始 LOG 檔案內容（Blob，只在下載時讀取）
 const DB={db:null,open(){if(this.db)return Promise.resolve(this.db);return new Promise((res,rej)=>{const q=indexedDB.open(IS_FT?'k104-ft-collector':'bi-burnin-collector',2);q.onupgradeneeded=()=>{const d=q.result;if(!d.objectStoreNames.contains('runs'))d.createObjectStore('runs',{keyPath:'id'});if(!d.objectStoreNames.contains('raw'))d.createObjectStore('raw',{keyPath:'id'})};q.onsuccess=()=>{this.db=q.result;res(q.result)};q.onerror=()=>rej(q.error)})},
@@ -548,7 +558,7 @@ function renderKpis(runs){const key=S.sensor,serials=new Map();for(const r of ru
  const card=(label,value,subs,o={})=>`<div class="card ${o.alarm?'alarm':''}" ${o.db?'data-db="1" title="開啟 LOG 資料庫"':''} ${o.goto?`data-goto="${o.goto}" title="查看明細"`:''} ${o.sel?`data-sel="${esc(o.sel)}" title="點選切換到此項目"`:''}><div class="label">${esc(label)}</div><div class="value">${value}</div>${subs.map(x=>`<div class="sub ${x.red?'red':''}">${esc(x.t)}</div>`).join('')}</div>`;
  const dc=dbCounts();let h=card('紀錄數',runs.length,[{t:`${serials.size} 台設備`},{t:`資料庫共 ${dc.all} 筆${dc.pending?`；待審 ${dc.pending} 筆`:''}${dc.rejected?`；不合法 ${dc.rejected} 筆`:''}`,red:dc.pending>0},{t:'開啟 LOG 資料庫 ›'}],{db:true,alarm:dc.pending>0})+card('PASS / FAIL',`${pass} / <span class="${fail?'red':''}">${fail}</span>`,[{t:runs.length-pass-fail?`未判定 ${runs.length-pass-fail}`:'依 RESULT / Header 明文'}],{alarm:fail>0})
   +(()=>{const ds=defectStats(runs);return card('LOG 不良率',ds.logRate==null?'—':`<span class="${ds.fail?'red':''}">${pct(ds.logRate)}</span>`,[{t:`FAIL ${ds.fail} ÷ ${ds.dec} 筆（PASS＋FAIL）`},{t:`依設備：不良 ${ds.uFail} / ${ds.uDec} 台 = ${pct(ds.unitRate)}`,red:ds.uFail>0},...(ds.unk?[{t:`未判定 ${ds.unk} 筆不列入分母`}]:[])],{alarm:ds.fail>0})+woCard(ds)})()
-  +card('首筆 PASS 率',fp?fmt(firstPass/fp*100,1)+'%':'—',[{t:`${IS_FT?'每台每個工站最早一筆':'篩選範圍內每台最早一筆'}：${firstPass}/${fp}`}])+card('FAIL 後複測 PASS'+(IS_FT?'（可跨站）':''),`<span class="${retest?'red':''}">${retest}</span>`,[{t:'台（明細見設備歷程）',red:retest>0}],{alarm:retest>0})+verCard(runs,card);
+  +card('首筆 PASS 率',fp?fmt(firstPass/fp*100,1)+'%':'—',[{t:`${IS_FT?'每台每個工站最早一筆':'篩選範圍內每台最早一筆'}：${firstPass}/${fp}`}])+card('FAIL 後複測 PASS'+(IS_FT?'（可跨站）':''),`<span class="${retest?'red':''}">${retest}</span>`,[{t:'台（明細見設備歷程）',red:retest>0}],{alarm:retest>0})+verCard(runs,card)+sizeCard(runs,card);
  if(IS_FT){$('#kpis').innerHTML=h+ftKpis(runs);return}
  if(S.test){const ts=testStats(S.test,runs);h+=`<div class="kpihead">${esc(ts.T.label)}（篩選範圍 ${runs.length} 筆 LOG；數值取自 LOG 明文）</div>`;
   h+=card(`${ts.T.label} 區段結果`,`${ts.st.PASS} / <span class="${ts.st.FAIL?'red':''}">${ts.st.FAIL}</span>`,[{t:'PASS / FAIL（[Pass]/[Fail] 標記）'},...(ts.miss?[{t:`LOG 未含此區段 ${ts.miss} 筆`}]:[]),...(ts.iss?[{t:`明文異常 ${ts.iss} 筆`,red:true}]:[])],{alarm:ts.st.FAIL>0||ts.iss>0});
@@ -844,8 +854,8 @@ const isValid=r=>r.review==='auto'||r.review==='approved';
 const REV={auto:['自動通過','pass'],approved:['人工判定合法','pass'],pending:['待審','flag'],rejected:['不合法','fail']};
 const revPill=r=>`<span class="pill ${REV[r.review][1]}">${REV[r.review][0]}${r.review==='rejected'&&r.autoRej?'（檔名格式）':''}</span>`;
 function dbCounts(){const o={all:S.runs.size,auto:0,approved:0,pending:0,rejected:0};for(const r of S.runs.values())o[r.review]++;return o}
-async function setReview(ids,val){const ch=[];for(const id of ids){const r=S.runs.get(id);if(!r)continue;r.review=val;r.autoRej=false;ch.push(r)}mCache.clear();if(S.persist&&!S.sb&&ch.length)try{await DB.put(ch)}catch{}render()}
-async function deleteRuns(ids){if(!ids.length)return;if(S.sb){for(const id of ids){S.runs.delete(id);RAW.delete(id)}S.dbSel.clear();mCache.clear();render();return}const sts=IS_FT?[...new Set(ids.map(id=>S.runs.get(id)).filter(Boolean).map(stOf))].sort((a,b)=>stRank(a)-stRank(b)):[];if(!confirm(`確定從 LOG 資料庫永久刪除 ${IS_FT?`工站 ${sts.join('、')} 的 `:''}${ids.length} 筆紀錄？\n只會刪除目前清單看得到且已勾選的紀錄，原始 LOG 檔一併刪除，無法復原。`))return;for(const id of ids){S.runs.delete(id);RAW.delete(id)}S.dbSel.clear();mCache.clear();if(S.persist)try{await DB.del(ids)}catch{}render()}
+async function setReview(ids,val){if(LK)return;const ch=[];for(const id of ids){const r=S.runs.get(id);if(!r)continue;r.review=val;r.autoRej=false;ch.push(r)}mCache.clear();if(S.persist&&!S.sb&&ch.length)try{await DB.put(ch)}catch{}render()}
+async function deleteRuns(ids){if(LK||!ids.length)return;if(S.sb){for(const id of ids){S.runs.delete(id);RAW.delete(id)}S.dbSel.clear();mCache.clear();render();return}const sts=IS_FT?[...new Set(ids.map(id=>S.runs.get(id)).filter(Boolean).map(stOf))].sort((a,b)=>stRank(a)-stRank(b)):[];if(!confirm(`確定從 LOG 資料庫永久刪除 ${IS_FT?`工站 ${sts.join('、')} 的 `:''}${ids.length} 筆紀錄？\n只會刪除目前清單看得到且已勾選的紀錄，原始 LOG 檔一併刪除，無法復原。`))return;for(const id of ids){S.runs.delete(id);RAW.delete(id)}S.dbSel.clear();mCache.clear();if(S.persist)try{await DB.del(ids)}catch{}render()}
 // 資料庫清單目前看得到的紀錄（狀態、工站、搜尋三者同時套用）；批次操作只作用在這些紀錄中已勾選的
 function dbVisible(){const q=(S.dbQ||'').toLowerCase(),f=S.dbF||'all',st=S.dbSt||'all';return[...S.runs.values()].filter(r=>(f==='all'||(f==='valid'?isValid(r):r.review===f))&&(!IS_FT||st==='all'||stOf(r)===st)&&(!q||[r.serial,r.fileName,r.body.model,r.body.sku].join(' ').toLowerCase().includes(q)))}
 function dbChecked(){const vis=new Set(dbVisible().map(r=>r.id));return[...S.dbSel].filter(id=>vis.has(id))}
@@ -913,9 +923,9 @@ function rtcCsv(){const rows=rtcRows(filtered()),rf=S.rtcF||'ALL';if(!rows.lengt
 /* --- 主渲染 --- */
 function render(){refreshFilterOptions();sbUi();let runs=filtered();$('#fCount').textContent=`符合 ${runs.length} / ${S.runs.size} 筆`;renderKpis(runs);
  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
- const v=$('#view');if(!S.runs.size&&!['settings','import','db','sb'].includes(S.tab)){v.innerHTML='<div class="panel empty">匯入 LOG 或採集庫 JSON 後開始分析。</div>';return}
+ const v=$('#view');if(!S.runs.size&&!['settings','import','db','sb','wo'].includes(S.tab)){v.innerHTML='<div class="panel empty">匯入 LOG 或採集庫 JSON 後開始分析。</div>';return}
  if(S.tab==='run'&&S.runId&&S.runs.has(S.runId)&&!runs.some(r=>r.id===S.runId))runs=[...runs,S.runs.get(S.runId)];
- const map=IS_FT?{sb:[viewSb],rtc:[viewRtc],db:[viewDb],ft:[viewFt,afterFt],run:[viewFtRun],unit:[viewUnit],fail:[viewFtFail],import:[viewImport],settings:[viewFtSettings]}:{sb:[viewSb],db:[viewDb],temp:[viewTemp,afterTemp],overlay:[viewOverlay,afterOverlay],run:[viewRun,afterRun],unit:[viewUnit],fail:[viewFail,afterFail],other:[viewOther],import:[viewImport],settings:[viewSettings]};
+ const map=IS_FT?{size:[viewSize],wo:[viewWo],sb:[viewSb],rtc:[viewRtc],db:[viewDb],ft:[viewFt,afterFt],run:[viewFtRun],unit:[viewUnit],fail:[viewFtFail],import:[viewImport],settings:[viewFtSettings]}:{size:[viewSize],wo:[viewWo],sb:[viewSb],db:[viewDb],temp:[viewTemp,afterTemp],overlay:[viewOverlay,afterOverlay],run:[viewRun,afterRun],unit:[viewUnit],fail:[viewFail,afterFail],other:[viewOther],import:[viewImport],settings:[viewSettings]};
  const [fv,fa]=map[S.tab];v.innerHTML=fv(runs);if(fa)fa(runs)}
 const renderSoon=debounce(render,150);
 /* --- 事件 --- */
@@ -971,7 +981,7 @@ function viewSb(){const list=[...SB.values()].sort((a,b)=>a.serial.localeCompare
  ${list.map(r=>`<tr class="${isValid(r)?'':'muted'}"><td>${esc(r.serial)}</td>${IS_FT?`<td>${stTag(r)}</td>`:''}<td>${esc(r.start)}</td><td>${pill(r.result)}</td><td>${revPill(r)}${isValid(r)?'':'<div class="hint">不列入分析</div>'}</td><td>${r.sbFrom==='db'?'LOG 資料庫':'匯入'}</td><td class="hint" style="max-width:280px"><a href="#" class="loglink" data-log="${esc(r.id)}" data-sbraw="1">${esc(r.fileName)}</a></td>
  <td style="white-space:nowrap">${isValid(r)?'':`<button class="btn sm" data-sb="ok" data-id="${esc(r.id)}">列入沙盒分析</button> `}<button class="btn sm" data-sb="view" data-id="${esc(r.id)}">單筆詳細</button> <button class="btn sm" data-sb="del" data-id="${esc(r.id)}">移除</button></td></tr>`).join('')||`<tr><td colspan="${IS_FT?8:7}" class="empty">沙盒內沒有紀錄</td></tr>`}</tbody></table></div>
  <div class="row" style="margin-top:8px;gap:8px"><button class="btn danger sm" data-sb="clear" ${SB.size?'':'disabled'}>清空沙盒</button>${S.sb?'':`<span class="hint">目前顯示主要資料；按「進入沙盒」切換為沙盒檢視。</span>`}</div></section>`}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-sb]');if(!b||b.disabled)return;e.preventDefault();e.stopPropagation();const v=b.dataset.sb,id=b.dataset.id;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-sb]');if(LK||!b||b.disabled)return;e.preventDefault();e.stopPropagation();const v=b.dataset.sb,id=b.dataset.id;
  if(v==='enter'){sbSwap(true);S.sbMsg='';render();return}
  if(v==='exit'){sbSwap(false);render();return}
  if(v==='files'||v==='folder'){sbSwap(true);render();$(v==='files'?'#files':'#folder').click();return}
@@ -1014,12 +1024,139 @@ function unitSnGo(v){S.unitSn=String(v||'').trim();render();const i=$('#unitSn')
 view.addEventListener('keydown',e=>{if(e.key!=='Enter')return;if(e.target.id==='runSn'){e.preventDefault();runSnGo(e.target.value)}else if(e.target.id==='unitSn'){e.preventDefault();unitSnGo(e.target.value)}});
 view.addEventListener('input',e=>{if(e.inputType&&e.inputType!=='insertReplacementText')return;if(e.target.id==='runSn')runSnGo(e.target.value);else if(e.target.id==='unitSn')unitSnGo(e.target.value)});
 view.addEventListener('click',e=>{const a=e.target.closest('[data-act="unitSnClear"]');if(a){e.stopPropagation();S.unitSn='';render()}},true);
+/* --- PASS LOG 大小監視 --- */
+const SIZE_MIN=5;const sizeTol=()=>{const v=+S.settings.sizeTol;return Number.isFinite(v)&&v>0?v:10};
+function sizeGroups(runs){const tol=sizeTol(),g=new Map();for(const r of runs){if(r.result!=='PASS'||!Number.isFinite(r.fileSize))continue;const k=(IS_FT?stOf(r)+' · ':'')+((r.body&&r.body.sku)||'—');if(!g.has(k))g.set(k,[]);g.get(k).push(r)}
+ const groups=[],flags=new Map();let judged=0;for(const [k,a] of g){const sz=a.map(r=>r.fileSize),avg=sz.reduce((x,y)=>x+y,0)/a.length,ok=a.length>=SIZE_MIN;let bad=0;if(ok){judged+=a.length;for(const r of a){const d=(r.fileSize-avg)/avg*100;if(Math.abs(d)>tol){flags.set(r.id,{r,key:k,avg,d});bad++}}}groups.push({k,n:a.length,avg,min:Math.min(...sz),max:Math.max(...sz),ok,bad})}
+ return{groups:groups.sort((a,b)=>a.k.localeCompare(b.k)),flags,judged,tol}}
+function sizeCard(runs,card){const sg=sizeGroups(runs),n=sg.flags.size;return card('PASS LOG 大小',sg.judged?`<span class="${n?'red':''}">${n}</span><span class="hint"> 筆超出 ±${sg.tol}%</span>`:'—',[{t:sg.judged?`已比較 ${sg.judged} 筆 PASS LOG`:`同組 PASS LOG 未達 ${SIZE_MIN} 筆，未比較`},{t:'查看明細 ›'}],{goto:'size',alarm:n>0})}
+const kbTxt=x=>Number.isFinite(x)?fmt(x/1024,1)+' KB':'—';
+function viewSize(runs){const sg=sizeGroups(runs),fl=[...sg.flags.values()].sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
+ return`<section class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">PASS LOG 大小監視</h2><label class="hint">容許差異 ± <input type="number" id="sizeTol" min="1" max="90" step="1" value="${sg.tol}" style="width:64px"> %</label></div>
+ <div class="hint" style="margin:6px 0;line-height:1.7">比較方式：篩選範圍內${IS_FT?'同工站、':''}同 SKU 的 PASS LOG 為一組，計算平均檔案大小；同組達 ${SIZE_MIN} 筆才進行比較，與平均值差異超過容許值者列為「過大」或「過小」。本項僅為提示，不影響 LOG 的合法判定。</div>
+ <div class="tablewrap"><table><thead><tr><th>分組（${IS_FT?'工站 · ':''}SKU）</th><th class="num">PASS 筆數</th><th class="num">平均</th><th class="num">最小</th><th class="num">最大</th><th class="num">超出容許差異</th></tr></thead><tbody>${sg.groups.map(g=>`<tr><td>${esc(g.k)}</td><td class="num">${g.n}</td><td class="num">${kbTxt(g.avg)}</td><td class="num">${kbTxt(g.min)}</td><td class="num">${kbTxt(g.max)}</td><td class="num ${g.bad?'red':''}">${g.ok?g.bad:`未達 ${SIZE_MIN} 筆，未比較`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">篩選範圍內沒有含檔案大小的 PASS LOG</td></tr>'}</tbody></table></div></section>
+ <section class="panel"><h2>超出容許差異的 PASS LOG（${fl.length}）</h2><div class="tablewrap"><table><thead><tr><th>序號</th>${IS_FT?'<th>工站</th>':''}<th>SKU</th><th>開始</th><th class="num">檔案大小</th><th class="num">組平均</th><th class="num">差異</th><th>判定</th><th>檔名</th></tr></thead><tbody>${fl.map(x=>`<tr class="click alarm" data-run="${esc(x.r.id)}"><td>${esc(x.r.serial)}</td>${IS_FT?`<td>${stTag(x.r)}</td>`:''}<td>${esc(x.r.body.sku||'—')}</td><td>${esc(x.r.start)}</td><td class="num">${kbTxt(x.r.fileSize)}</td><td class="num">${kbTxt(x.avg)}</td><td class="num red">${x.d>0?'+':''}${fmt(x.d,1)}%</td><td>${x.d>0?'過大':'過小'}</td><td class="hint"><a href="#" class="loglink" data-log="${esc(x.r.id)}">${esc(x.r.fileName)}</a></td></tr>`).join('')||`<tr><td colspan="${IS_FT?9:8}" class="empty">沒有超出容許差異的 PASS LOG</td></tr>`}</tbody></table></div><div class="hint" style="margin-top:6px">未記錄檔案大小的紀錄（由採集庫 JSON 或較早版本匯入）不列入比較，重新匯入原始 LOG 後可補齊。</div></section>`}
+/* --- 工單完成報告 --- */
+const stLabel=st=>st==='BI'?'燒機（BI）':st;
+const WO_TXT={none:'無 LOG',nopass:'無 PASS LOG',failAfter:'最後一筆 PASS 之後有 FAIL'},WO_RPT={none:'無 LOG',nopass:'無 PASS 紀錄',failAfter:'最終紀錄非 PASS'};
+const fnSafe=s=>String(s||'').replace(/[\\/:*?"<>|\s]+/g,'_');
+const baseName=s=>String(s||'').split(/[\\/]/).pop();
+const durTxt=r=>IS_FT?(r.durationMin==null?'':fmt(r.durationMin,1)+' 分'):(r.durationH==null?'':fmt(r.durationH,2)+' hr');
+function woParams(){return Object.assign({no:'',qty:S.settings.woQty||null,start:'',st:IS_FT?'FT':'BI',wm:false,wmText:'內部文件'},S.settings.wo||{})}
+function woBuild(p){const qty=parseInt(p.qty,10),start=String(p.start||'').trim().toUpperCase();
+ if(!String(p.no||'').trim())return{err:'請輸入工單號碼'};if(!(qty>0))return{err:'請輸入工單數量'};if(qty>100000)return{err:'工單數量超出上限（100000）'};
+ const m=/^(.*?)(\d{4,})$/.exec(start);if(!m)return{err:'起始序號末端需為 4 碼以上的數字流水號（例如 TSCEB2003855）'};
+ const pre=m[1],w=m[2].length,n0=parseInt(m[2],10);if(String(n0+qty-1).length>w)return{err:`流水號超出 ${w} 碼，請確認起始序號與工單數量`};
+ const sns=Array.from({length:qty},(_,i)=>pre+String(n0+i).padStart(w,'0')),want=new Set(sns),st=IS_FT?p.st:'BI';
+ const all=allRuns(),pool=all.filter(r=>!IS_FT||stOf(r)===st),by=new Map();for(const r of pool){const k=(r.serial||'').toUpperCase();if(!by.has(k))by.set(k,[]);by.get(k).push(r)}
+ const units=sns.map(sn=>{const a=(by.get(sn)||[]).slice().sort((x,y)=>(x.start||'').localeCompare(y.start||''));let pi=-1;for(let i=a.length-1;i>=0;i--)if(a[i].result==='PASS'){pi=i;break}
+  if(pi<0)return{sn,status:a.length?'nopass':'none'};return a.slice(pi+1).some(r=>r.result==='FAIL')?{sn,status:'failAfter'}:{sn,status:'done',id:a[pi].id}});
+ const extraRange=[],extraAlpha=[];for(const k of by.keys()){if(want.has(k)||!k.startsWith(pre))continue;if(/^\d+$/.test(k.slice(pre.length)))extraRange.push(k);else extraAlpha.push(k)}
+ const done=units.filter(u=>u.status==='done'),runs=done.map(u=>S.runs.get(u.id));
+ const macN=s=>String(s||'').trim().toUpperCase(),macMap=new Map();for(const r of all){const mc=macN(r.body&&r.body.mac);if(!mc||mc==='N/A')continue;if(!macMap.has(mc))macMap.set(mc,new Set());macMap.get(mc).add(r.serial)}
+ const macDup=[],seenM=new Set();for(const r of runs){const mc=macN(r.body&&r.body.mac),s=macMap.get(mc);if(s&&s.size>1&&!seenM.has(mc)){seenM.add(mc);const inR=runs.filter(x=>macN(x.body&&x.body.mac)===mc).map(x=>x.serial);macDup.push({mac:r.body.mac,sns:inR,others:[...s].filter(x=>!inR.includes(x)).sort()})}}
+ const sg=sizeGroups(all),sizeFlags=runs.filter(r=>sg.flags.has(r.id)).map(r=>{const f=sg.flags.get(r.id);return{sn:r.serial,id:r.id,size:r.fileSize,avg:f.avg,d:f.d}});
+ const vc=new Map();for(const r of runs){const v=verOf(r);vc.set(v,(vc.get(v)||0)+1)}const ts=runs.map(r=>r.start).filter(Boolean).sort();
+ return{p:{no:String(p.no).trim(),qty,start,st,wm:!!p.wm,wmText:String(p.wmText||'')},first:sns[0],last:sns[sns.length-1],units,done:done.length,extraRange:extraRange.sort(),extraAlpha:extraAlpha.sort(),macDup,sizeFlags,tol:sg.tol,versions:[...vc.entries()].sort((a,b)=>b[1]-a[1]),skus:[...new Set(runs.map(r=>r.body.sku).filter(Boolean))].sort(),period:ts.length?[ts[0],ts[ts.length-1]]:null}}
+function viewWo(){const lk=!!LK,R=lk?LK.wo:(()=>{const p=woParams();return p.no||p.start?woBuild(p):null})(),p=lk&&R?R.p:woParams(),dis=lk?'disabled':'';
+ const kv2=(k,v)=>`<div><b>${esc(k)}</b>${v==null||v===''?'<span class="hint">—</span>':esc(v)}</div>`;
+ const form=`<section class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">工單完成報告</h2>${lk?'<span class="pill flag">唯讀檢視</span>':''}</div>
+ <div class="hint" style="margin:6px 0;line-height:1.7">依起始序號與工單數量展開連續序號（序號末端 4 碼以上的數字為流水號），每台取所選站別的最後一筆 PASS LOG；最後一筆 PASS 之後另有 FAIL 紀錄者視為未完成。每個站別各產生一份報告，內容僅取自 LOG 明文。</div>
+ <div class="row" style="gap:12px;flex-wrap:wrap"><label class="hint">工單號碼 <input type="text" id="woNo" value="${esc(p.no||'')}" style="width:150px" ${dis}></label><label class="hint">工單數量 <input type="number" id="woQtyR" min="1" value="${esc(p.qty||'')}" style="width:90px" ${dis}></label><label class="hint">起始序號 <input type="text" id="woStart" list="serialList" value="${esc(p.start||'')}" style="width:160px" autocomplete="off" ${dis}></label>
+ <label class="hint">站別 <select id="woSt" ${dis}>${(IS_FT?STATIONS:['BI']).map(s=>`<option value="${s}" ${p.st===s?'selected':''}>${esc(stLabel(s))}</option>`).join('')}</select></label>
+ <label class="chk hint"><input type="checkbox" id="woWm" ${p.wm?'checked':''} ${dis}> 浮水印</label><label class="hint">浮水印文字 <input type="text" id="woWmT" value="${esc(p.wmText||'')}" style="width:140px" ${dis}></label></div></section>`;
+ if(!R)return form+'<div class="panel empty">請輸入工單號碼、工單數量與起始序號。</div>';
+ if(R.err)return form+`<div class="panel empty red">${esc(R.err)}</div>`;
+ const miss=R.units.filter(u=>u.status!=='done'),chk=[];
+ if(miss.length)chk.push(['fail',`未完成 ${miss.length} 台`,miss.map(u=>`${esc(u.sn)}（${WO_TXT[u.status]}）`).join('、')]);
+ if(R.macDup.length)chk.push(['fail',`MAC 重複 ${R.macDup.length} 組（本工單 ${R.macDup.reduce((a,x)=>a+x.sns.length,0)} 台）`,R.macDup.map(x=>`MAC ${esc(x.mac)}：本工單 ${esc(x.sns.join('、'))}${x.others.length?`；其他序號 ${esc(x.others.join('、'))}`:''}`).join('<br>')]);
+ if(R.sizeFlags.length)chk.push(['fail',`LOG 大小超出 ±${R.tol}% ${R.sizeFlags.length} 台`,R.sizeFlags.map(x=>`${esc(x.sn)}：${kbTxt(x.size)}，組平均 ${kbTxt(x.avg)}（${x.d>0?'+':''}${fmt(x.d,1)}%）`).join('<br>')]);
+ if(R.versions.length>1)chk.push(['flag',`測試程式版本 ${R.versions.length} 種`,R.versions.map(([v,n])=>`${esc(v)}：${n} 台`).join('、')]);
+ if(R.extraAlpha.length)chk.push(['flag',`尾碼非數字的序號 ${R.extraAlpha.length} 個（不列入順號）`,R.extraAlpha.map(esc).join('、')]);
+ if(R.extraRange.length)chk.push(['flag',`同前段但不在本工單範圍的序號 ${R.extraRange.length} 個`,R.extraRange.slice(0,200).map(esc).join('、')+(R.extraRange.length>200?' …':'')]);
+ const sum=`<section class="panel"><h2>報告預覽：${esc(R.p.no)} · ${esc(stLabel(R.p.st))}</h2>
+ <div class="kv">${kv2('序號範圍',`${R.first} ～ ${R.last}`)}${kv2('工單數量',R.p.qty+' 台')}${kv2('完成台數',R.done+' 台')}${kv2('完成率',fmt(R.done/R.p.qty*100,1)+'%')}${kv2('報告狀態',R.done===R.p.qty?'完成':'未完成')}${kv2('SKU',R.skus.join(' / '))}${kv2('測試期間',R.period?`${R.period[0]} ～ ${R.period[1]}`:'')}${kv2('測試程式版本',R.versions.map(([v,n])=>`${v}（${n} 台）`).join('、'))}</div>
+ <div class="row" style="gap:8px;margin-top:10px"><button class="btn primary" data-wo="print">列印報告 / 另存 PDF</button><button class="btn" data-wo="csv">匯出明細 CSV</button>${lk?'':'<button class="btn" data-wo="html">匯出 HTML 檢視檔</button>'}</div>
+ <div class="hint" style="margin-top:6px">${lk?`報告產生時間：${esc(R.generatedAt||'')}`:'A4 報告於新視窗開啟，請以瀏覽器列印功能另存為 PDF。HTML 檢視檔包含本程式與本報告各台的 PASS LOG，開啟後僅能查詢與檢視，無法新增、移除或改判 LOG。'}</div></section>`;
+ const ck=`<section class="panel"><h2>${lk?'產生時檢查結果':'產生前檢查'}</h2>${chk.length?chk.map(([l,t,b])=>`<div style="margin:8px 0"><span class="pill ${l}">${esc(t)}</span><div class="hint" style="margin-top:4px;line-height:1.7">${b}</div></div>`).join(''):'<div class="hint">全部符合：無未完成序號、無 MAC 重複、無 LOG 大小異常。</div>'}<div class="hint" style="margin-top:6px">台數不足時仍可產生報告；報告將標示「未完成」並列出未完成序號。</div></section>`;
+ const tb=`<section class="panel"><h2>逐台明細（${R.units.length} 台）</h2><div class="tablewrap"><table><thead><tr><th class="num">項次</th><th>序號</th><th>狀態</th><th>SKU</th>${IS_FT?'<th>MAC</th>':''}<th>PASS 開始</th><th>測試時間</th><th>測試程式版本</th><th>LOG 檔名</th><th class="num">大小</th></tr></thead><tbody>${R.units.map((u,i)=>{const r=u.id&&S.runs.get(u.id);return r?`<tr class="click" data-run="${esc(r.id)}"><td class="num">${i+1}</td><td>${esc(u.sn)}</td><td>${pill('PASS')}</td><td>${esc(r.body.sku||'')}</td>${IS_FT?`<td>${esc(r.body.mac||'')}</td>`:''}<td>${esc(r.start||'')}</td><td>${esc(durTxt(r))}</td><td>${esc(verOf(r))}</td><td class="hint"><a href="#" class="loglink" data-log="${esc(r.id)}">${esc(baseName(r.fileName))}</a></td><td class="num">${kbTxt(r.fileSize)}</td></tr>`:`<tr class="alarm"><td class="num">${i+1}</td><td>${esc(u.sn)}</td><td class="red" colspan="${IS_FT?8:7}">${esc(WO_TXT[u.status]||'')}</td></tr>`}).join('')}</tbody></table></div></section>`;
+ return form+sum+ck+tb}
+function wmBg(t){const s=`<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260"><text x="210" y="130" fill="#000" fill-opacity="0.09" font-size="30" font-family="Microsoft JhengHei,sans-serif" text-anchor="middle" dominant-baseline="middle" transform="rotate(-30 210 130)">${esc(t)}</text></svg>`;return`url('data:image/svg+xml;charset=utf-8,${encodeURIComponent(s).replace(/'/g,'%27')}')`}
+function woReportHtml(R){const runs=R.units.filter(u=>u.id).map(u=>S.runs.get(u.id)).filter(Boolean),miss=R.units.filter(u=>u.status!=='done'),done=R.done===R.p.qty,e=esc;
+ const wm=R.p.wm&&R.p.wmText.trim()?`<div class="wm" style="background-image:${wmBg(R.p.wmText.trim())}"></div>`:'';
+ const row=(a,b,c,d)=>`<tr><th>${a}</th><td>${b}</td><th>${c}</th><td>${d}</td></tr>`;
+ return`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><title>工單完成測試報告 ${e(R.p.no)} ${e(R.p.st)}</title><style>
+@page{size:A4;margin:14mm 12mm 16mm;@bottom-center{content:"第 " counter(page) " 頁 / 共 " counter(pages) " 頁";font-size:8pt;color:#555}}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font:9.5pt/1.45 "Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif;color:#111;margin:0}
+.page{max-width:186mm;margin:0 auto;padding:6mm 0}
+h1{font-size:16pt;margin:0 0 1mm;text-align:center;letter-spacing:1px}.subt{text-align:center;color:#444;margin-bottom:5mm}
+h2{font-size:11pt;margin:6mm 0 2mm;border-left:3px solid #333;padding-left:6px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:2px 4px;vertical-align:top}thead{display:table-header-group}tr{break-inside:avoid}
+.meta th{background:#f1f1f1;text-align:left;width:16%;white-space:nowrap}.meta td{width:34%}
+.dt th{background:#f1f1f1;font-size:8pt}.dt td{font-size:7.6pt;overflow-wrap:anywhere}.dt td.n{text-align:right;white-space:nowrap}.dt td.k{white-space:nowrap}
+.st{font-weight:700}.st.ok{color:#067a1b}.st.ng{color:#b42318}
+.sign{margin-top:8mm}.sign th{background:#f1f1f1;width:33.3%}.sign td{height:20mm}
+.note{color:#444;font-size:8pt;margin-top:3mm}
+.wm{position:fixed;inset:0;background-repeat:repeat;pointer-events:none;z-index:10}
+.bar{position:sticky;top:0;background:#101828;color:#fff;padding:8px 12px;display:flex;gap:10px;align-items:center;z-index:20}.bar button{font:inherit;padding:4px 14px;cursor:pointer}
+@media print{.bar{display:none}.page{padding:0}}
+</style></head><body><div class="bar"><button onclick="print()">列印 / 另存 PDF</button><span>請於列印設定選擇 A4、目的地「另存為 PDF」。</span></div>${wm}<div class="page">
+<h1>NCS-K104 工單完成測試報告</h1><div class="subt">${e(stLabel(R.p.st))} 站</div>
+<table class="meta">${row('工單號碼',e(R.p.no),'測試站別',e(stLabel(R.p.st)))}${row('產品',PRODUCT,'SKU',e(R.skus.join(' / ')||'—'))}${row('工單數量',R.p.qty+' 台','序號範圍',`${e(R.first)} ～ ${e(R.last)}`)}${row('完成台數',R.done+' 台','完成率',fmt(R.done/R.p.qty*100,1)+'%')}${row('報告狀態',`<span class="st ${done?'ok':'ng'}">${done?'完成':'未完成'}</span>`,'測試期間',R.period?`${e(R.period[0])} ～ ${e(R.period[1])}`:'—')}${row('測試程式版本',e(R.versions.map(([v,n])=>`${v}（${n} 台）`).join('、')||'—'),'報告產生時間',e(R.generatedAt||''))}</table>
+${miss.length?`<h2>未完成序號（${miss.length} 台）</h2><table class="dt"><thead><tr><th style="width:12mm">項次</th><th>序號</th><th>說明</th></tr></thead><tbody>${miss.map((u,i)=>`<tr><td class="n">${i+1}</td><td>${e(u.sn)}</td><td>${e(WO_RPT[u.status]||'')}</td></tr>`).join('')}</tbody></table>`:''}
+<h2>逐台明細（${runs.length} 台）</h2><table class="dt"><thead><tr><th style="width:10mm">項次</th><th>序號</th><th>SKU</th>${IS_FT?'<th>MAC</th>':''}<th>PASS 開始時間</th><th>測試時間</th><th>程式版本</th><th>LOG 檔名</th><th>大小</th></tr></thead><tbody>
+${runs.map((r,i)=>`<tr><td class="n">${i+1}</td><td class="k">${e(r.serial)}</td><td class="k">${e(r.body.sku||'')}</td>${IS_FT?`<td>${e(r.body.mac||'')}</td>`:''}<td>${e(r.start||'')}</td><td class="n">${e(durTxt(r))}</td><td>${e(verOf(r))}</td><td>${e(baseName(r.fileName))}</td><td class="n">${e(kbTxt(r.fileSize))}</td></tr>`).join('')||`<tr><td colspan="${IS_FT?9:8}">無</td></tr>`}</tbody></table>
+<div class="note">各欄位取自各台於本站最後一筆 PASS LOG 的明文內容；時間為 LOG 原文（測試當下當地時間）。本報告由 NCS-K104 測試採集分析工具 v${APPV} 產生。</div>
+<table class="sign"><thead><tr><th>製表</th><th>審核</th><th>日期</th></tr></thead><tbody><tr><td></td><td></td><td></td></tr></tbody></table>
+</div></body></html>`}
+const nowTxt=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
+function woCurrent(){if(LK)return LK.wo;const R=woBuild(woParams());if(R.err){alert(R.err);return null}R.generatedAt=nowTxt();return R}
+function woPrint(R){const html=woReportHtml(R),w=window.open('','_blank');if(!w){download(`wo_${fnSafe(R.p.no)}_${R.p.st}_report.html`,html,'text/html;charset=utf-8');alert('瀏覽器阻擋了新視窗，已改為下載報告 HTML；開啟該檔案後可列印另存 PDF。');return}
+ w.document.open();w.document.write(html);w.document.close();w.focus();setTimeout(()=>{try{w.print()}catch{}},500)}
+function woCsv(R){const rows=[['工單號碼','站別','項次','序號','狀態','SKU',...(IS_FT?['MAC']:[]),'PASS 開始時間','PASS 結束時間','測試時間','測試程式版本','LOG 檔名','檔案大小（bytes）']];
+ R.units.forEach((u,i)=>{const r=u.id&&S.runs.get(u.id);rows.push([R.p.no,stLabel(R.p.st),i+1,u.sn,r?'完成':'未完成（'+(WO_RPT[u.status]||'')+'）',r?r.body.sku||'':'',...(IS_FT?[r?r.body.mac||'':'']:[]),r?r.start||'':'',r?r.end||'':'',r?durTxt(r):'',r?verOf(r):'',r?baseName(r.fileName):'',r&&Number.isFinite(r.fileSize)?r.fileSize:''])});
+ download(`wo_${fnSafe(R.p.no)}_${R.p.st}_detail.csv`,toCsv(rows),'text/csv;charset=utf-8')}
+function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+async function gz(str){const st=new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'));return b64(await new Response(st).arrayBuffer())}
+async function gunz(s){const bin=Uint8Array.from(atob(s),c=>c.charCodeAt(0));const st=new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));return new Response(st).text()}
+function fnv(s){let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(16).padStart(8,'0')}
+async function digestAlg(alg,s){if(alg==='SHA-256'){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}return fnv(s)}
+async function woExportHtml(R){const ids=R.units.filter(u=>u.id).map(u=>u.id),runs=ids.map(id=>S.runs.get(id)).filter(Boolean),raws={};let miss=0;
+ if(!runs.length){alert('本工單沒有可附入的 PASS LOG');return}
+ $('#filemsg').textContent='正在產生 HTML 檢視檔…';
+ for(const r of runs){const t=await rawText(r.id);if(t==null)miss++;else raws[r.id]={name:(RAW.get(r.id)||{}).name||baseName(r.fileName),text:t}}
+ if(miss&&!confirm(`${miss} 筆 PASS LOG 沒有保存原始檔（需重新匯入原始 LOG 才能附入）。仍要產生檢視檔？`)){$('#filemsg').textContent='已取消產生 HTML 檢視檔';return}
+ const data=await gz(JSON.stringify({runs,raws})),meta={v:1,mode:MODE,app:APPV,wo:R};let alg='FNV-1a';try{if(crypto&&crypto.subtle){await digestAlg('SHA-256','');alg='SHA-256'}}catch{}
+ const sum=await digestAlg(alg,JSON.stringify(meta)+'|'+data),payload=JSON.stringify({...meta,alg,sum,data}).replace(/</g,'\\u003c');
+ const tag='<scr'+'ipt type="application/json" id="lockedData">'+payload+'</scr'+'ipt>\n',html=PRISTINE.replace('<scr'+'ipt id="parser">',m=>tag+m);
+ download(`wo_${fnSafe(R.p.no)}_${R.p.st}_viewer.html`,html,'text/html;charset=utf-8');$('#filemsg').textContent=`已產生 HTML 檢視檔：PASS LOG ${runs.length} 筆${miss?`（其中 ${miss} 筆未附原始檔）`:''}，檔案大小約 ${fmt(html.length/1048576,1)} MB。`}
+view.addEventListener('change',e=>{const t=e.target;if(LK)return;
+ if(t.id==='sizeTol'){const v=parseFloat(t.value);if(Number.isFinite(v)&&v>0&&v<100){S.settings.sizeTol=v;saveSettings()}render();return}
+ const map={woNo:'no',woQtyR:'qty',woStart:'start',woSt:'st',woWm:'wm',woWmT:'wmText'};const k=map[t.id];if(!k)return;
+ const p=woParams();p[k]=t.type==='checkbox'?t.checked:k==='qty'?(parseInt(t.value,10)||null):k==='start'?t.value.trim().toUpperCase():t.value;S.settings.wo=p;saveSettings();render()});
+view.addEventListener('click',e=>{const b=e.target.closest('[data-wo]');if(!b)return;e.stopPropagation();const R=woCurrent();if(!R)return;const v=b.dataset.wo;if(v==='print')woPrint(R);else if(v==='csv')woCsv(R);else if(v==='html'&&!LK)woExportHtml(R).catch(err=>{$('#filemsg').textContent='產生 HTML 檢視檔失敗：'+(err&&err.message||err)})},true);
+/* --- 唯讀檢視檔 --- */
+function lkUi(ok){document.body.classList.add('locked');['drop','bFiles','bFolder','bDbImport','bDbExport','bClear','hDb'].forEach(id=>{const el=$('#'+id);if(el)el.hidden=true});const pl=$('#persist');if(pl&&pl.closest('label'))pl.closest('label').hidden=true;
+ const ms=document.querySelector('.modesw');if(ms)ms.hidden=true;const sbt=document.querySelector('#tabs [data-tab="sb"]');if(sbt)sbt.remove();$('#ver').textContent=`v${APPV} · 唯讀檢視檔`;
+ const bar=$('#lkBar'),w=LK.wo||{},p=w.p||{};bar.hidden=false;bar.classList.toggle('bad',ok!==true);
+ bar.innerHTML=`<b>唯讀檢視檔</b><span>工單 ${esc(p.no||'')} · ${esc(stLabel(p.st||''))} · PASS LOG ${S.runs.size} 筆 · 產生時間 ${esc(w.generatedAt||'')}</span><span class="hint">本檔案僅供查詢與檢視，無法新增、移除或改判 LOG。</span>${ok===true?`<span class="pill pass">檢查碼驗證通過（${esc(LK.alg)}）</span>`:ok===false?'<span class="pill fail">⚠ 檢查碼不符：檔案內容可能已被修改</span>':'<span class="pill flag">此瀏覽器無法驗證檢查碼</span>'}`;
+ if(p.wm&&String(p.wmText||'').trim()){const l=document.createElement('div');l.id='wmLayer';l.style.backgroundImage=wmBg(String(p.wmText).trim());document.body.appendChild(l)}
+ document.title=`工單 ${p.no||''} ${p.st||''} 唯讀檢視`}
+async function loadLocked(){S.persist=false;S.tab='wo';
+ const fail=msg=>{document.body.classList.add('locked');const bar=$('#lkBar');bar.hidden=false;bar.classList.add('bad');bar.innerHTML=`<b>唯讀檢視檔</b><span class="red">${esc(msg)}</span>`;$('#view').innerHTML='';$('#kpis').innerHTML='';['drop','bFiles','bFolder','bDbImport','bDbExport','bClear','hDb'].forEach(id=>{const el=$('#'+id);if(el)el.hidden=true})};
+ if(LK.broken||!LK.data){fail('檢視檔資料損毀，無法載入。');return}
+ let ok=null;try{const meta={v:LK.v,mode:LK.mode,app:LK.app,wo:LK.wo};ok=(await digestAlg(LK.alg,JSON.stringify(meta)+'|'+LK.data))===LK.sum}catch{ok=null}
+ let j;try{j=JSON.parse(await gunz(LK.data))}catch{fail('檢視檔資料損毀，無法載入。');return}
+ for(const r of j.runs||[])if(r&&r.id)S.runs.set(r.id,r);for(const [id,x] of Object.entries(j.raws||{}))RAW.set(id,{id,name:x.name,blob:new Blob([x.text],{type:'text/plain'})});
+ $('#filemsg').textContent=`唯讀檢視：已載入 PASS LOG ${S.runs.size} 筆。`;lkUi(ok);render()}
+if(LK){DB.open=()=>Promise.reject(new Error('locked'));$('#landing').hidden=true}
 /* --- 匯入 --- */
 function verLt(a,b){const x=String(a||'0').split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return(x[i]||0)<(y[i]||0)}return false}
 function readBlobText(blob){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||''));fr.onerror=()=>rej(fr.error);fr.readAsText(blob)})}
 const isTmp=f=>/^tmp\.txt$/i.test(String(f.name||'').split(/[\\/]/).pop());
 function ckeyOf(txt,size){let h=0x811c9dc5;for(let i=0;i<txt.length;i++){h^=txt.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return size+':'+h.toString(16)}
-async function addFiles(list,diag){const all=[...list],tmpN=all.filter(isTmp).length,files=all.filter(f=>/\.(txt|log)$/i.test(f.name)&&!isTmp(f));
+async function addFiles(list,diag){if(LK)return;const all=[...list],tmpN=all.filter(isTmp).length,files=all.filter(f=>/\.(txt|log)$/i.test(f.name)&&!isTmp(f));
  if(!files.length){$('#filemsg').textContent=tmpN&&tmpN===all.length?`收到的 ${tmpN} 個檔案皆為 tmp.txt，依規則不匯入`:`找不到 .txt 或 .log 檔案${diag&&diag.length?'（'+diag.join('；')+'）':all.length?'（收到：'+all.slice(0,5).map(f=>f.name).join('、')+'）':''}；也可改用「匯入資料夾」按鈕`;return}
  const batch={at:new Date().toLocaleString(),sb:S.sb,scanned:files.length,tmp:tmpN,added:0,upd:0,dup:0,fnBad:0,pending:0,rawFix:0,rejected:[],readErr:0};const fresh=[],rawNew=[],patched=new Set();
  const byKey=new Map();for(const x of S.runs.values())if(x.ckey)byKey.set(x.ckey,x);
@@ -1086,6 +1223,6 @@ $('#bCsvOther').onclick=()=>{const runs=filtered();if(!runs.length)return;const 
  download('burnin_other_tests.csv',toCsv(rows),'text/csv;charset=utf-8')};
 $('#bCsvFtSec').onclick=ftCsvSections;$('#bCsvFtItems').onclick=ftCsvItems;
 /* --- 啟動：載入瀏覽器採集庫 --- */
-(async()=>{if(S.persist){try{const all=await DB.all();for(const r of all||[])if(r&&r.id)S.runs.set(r.id,applyChecks(r));if(S.runs.size)$('#filemsg').textContent=`已從此瀏覽器載入 ${S.runs.size} 筆紀錄`}catch(err){$('#filemsg').textContent='此瀏覽器無法讀取保存資料（'+err.message+'），可改用採集庫 JSON';S.persist=false;$('#persist').checked=false}}render()})();
+(async()=>{if(LK){await loadLocked();return}if(S.persist){try{const all=await DB.all();for(const r of all||[])if(r&&r.id)S.runs.set(r.id,applyChecks(r));if(S.runs.size)$('#filemsg').textContent=`已從此瀏覽器載入 ${S.runs.size} 筆紀錄`}catch(err){$('#filemsg').textContent='此瀏覽器無法讀取保存資料（'+err.message+'），可改用採集庫 JSON';S.persist=false;$('#persist').checked=false}}render()})();
 </script>
 </body></html>
