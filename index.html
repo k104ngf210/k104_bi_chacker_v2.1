@@ -332,7 +332,7 @@ if(typeof module!=='undefined')module.exports=FT;
 <script>
 /* ===== 應用程式 ===== */
 const $=s=>document.querySelector(s);
-const APPV='3.7';
+const APPV='3.8';
 // 本程式原始內容（產生唯讀檢視檔時使用；須在任何畫面變更前擷取）
 const PRISTINE='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
 // 唯讀檢視檔：內嵌資料存在時進入唯讀模式
@@ -355,7 +355,7 @@ const C={good:'#0aac23',crit:'#dc3c3d',unk:'#8a8a8a',grid:'#e7e7e7',axis:'#c2c2c
 const SEQ=['#cce3fd','#b6d5f8','#9dc8f7','#84b9f3','#6aabf1','#519ced','#338ced','#257de0','#2370cd','#1b64be'];
 const S={dbSt:'all',dbSel:new Set(),dbQ:'',dbF:'all',runs:new Map(),tab:IS_FT?'ft':'temp',ftSec:null,ftItem:null,sel:'',test:null,tmetric:{},sensor:null,metric:'steadyAvg',sort:{k:'start',d:1},ovSel:[],ovSlot:new Map(),colorMode:'run',baseId:null,runId:null,imports:[],persist:false,
  settings:{steadyH:1,limits:{},woQty:null}};
-$('#ver').textContent=IS_FT?'v3.7 · 功能測試解析器 '+FT.VERSION:'v3.7 · 燒機解析器 '+BI.VERSION;
+$('#ver').textContent=IS_FT?'v3.8 · 功能測試解析器 '+FT.VERSION:'v3.8 · 燒機解析器 '+BI.VERSION;
 document.querySelectorAll('.modesw button').forEach(b=>{b.classList.toggle('on',b.dataset.mode===MODE);b.onclick=()=>{if(b.dataset.mode==='home'){location.hash='home';location.reload();return}if(b.dataset.mode===MODE)return;try{localStorage.setItem('k104-mode',b.dataset.mode)}catch{}location.hash=b.dataset.mode;location.reload()}});
 $('#appTitle').textContent=IS_FT?'NCS-K104 · 功能測試採集分析':'NCS-K104 · 燒機測試採集分析';document.title=IS_FT?'NCS-K104 功能測試採集分析':'NCS-K104 燒機測試採集分析';
 if(IS_FT){$('#tabs').innerHTML='<button data-tab="ft" class="on">測項分析</button><button data-tab="rtc">RTC 讀取時間</button><button data-tab="run">單筆詳細</button><button data-tab="unit">設備歷程</button><button data-tab="fail">失敗統計</button><button data-tab="import">採集紀錄</button><button data-tab="settings">判讀規則</button><button data-tab="size">LOG 大小</button><button data-tab="wo">工單報告</button><button data-tab="db">LOG 資料庫</button><button data-tab="sb">沙盒檢視</button>';
@@ -1041,23 +1041,27 @@ const stLabel=st=>st==='BI'?'燒機（BI）':st;
 const WO_TXT={none:'無 LOG',nopass:'無 PASS LOG',failAfter:'最後一筆 PASS 之後有 FAIL'},WO_RPT={none:'無 LOG',nopass:'無 PASS 紀錄',failAfter:'最終紀錄非 PASS'};
 const fnSafe=s=>String(s||'').replace(/[\\/:*?"<>|\s]+/g,'_');
 const baseName=s=>String(s||'').split(/[\\/]/).pop();
+const durRpt=r=>IS_FT?durTxt(r):(r.durationH==null?'':fmt(r.durationH,1));
+const MANUAL_NOTE='其後另有測試紀錄，經人工確認採用本筆';
 const durTxt=r=>IS_FT?(r.durationMin==null?'':fmt(r.durationMin,1)+' 分'):(r.durationH==null?'':fmt(r.durationH,2)+' hr');
-function woParams(){return Object.assign({no:'',qty:S.settings.woQty||null,start:'',st:IS_FT?'FT':'BI',wm:false,wmText:'內部文件'},S.settings.wo||{})}
+function woParams(){const p=Object.assign({no:'',qty:S.settings.woQty||null,start:'',st:IS_FT?'FT':'BI',wm:false,wmText:'內部文件',inc:[]},S.settings.wo||{});if(!Array.isArray(p.inc))p.inc=[];return p}
 function woBuild(p){const qty=parseInt(p.qty,10),start=String(p.start||'').trim().toUpperCase();
  if(!String(p.no||'').trim())return{err:'請輸入工單號碼'};if(!(qty>0))return{err:'請輸入工單數量'};if(qty>100000)return{err:'工單數量超出上限（100000）'};
  const m=/^(.*?)(\d{4,})$/.exec(start);if(!m)return{err:'起始序號末端需為 4 碼以上的數字流水號（例如 TSCEB2003855）'};
  const pre=m[1],w=m[2].length,n0=parseInt(m[2],10);if(String(n0+qty-1).length>w)return{err:`流水號超出 ${w} 碼，請確認起始序號與工單數量`};
- const sns=Array.from({length:qty},(_,i)=>pre+String(n0+i).padStart(w,'0')),want=new Set(sns),st=IS_FT?p.st:'BI';
+ const sns=Array.from({length:qty},(_,i)=>pre+String(n0+i).padStart(w,'0')),want=new Set(sns),st=IS_FT?p.st:'BI',inc=new Set((p.inc||[]).map(x=>String(x).toUpperCase()));
  const all=allRuns(),pool=all.filter(r=>!IS_FT||stOf(r)===st),by=new Map();for(const r of pool){const k=(r.serial||'').toUpperCase();if(!by.has(k))by.set(k,[]);by.get(k).push(r)}
  const units=sns.map(sn=>{const a=(by.get(sn)||[]).slice().sort((x,y)=>(x.start||'').localeCompare(y.start||''));let pi=-1;for(let i=a.length-1;i>=0;i--)if(a[i].result==='PASS'){pi=i;break}
-  if(pi<0)return{sn,status:a.length?'nopass':'none'};return a.slice(pi+1).some(r=>r.result==='FAIL')?{sn,status:'failAfter'}:{sn,status:'done',id:a[pi].id}});
+  if(pi<0)return{sn,status:a.length?'nopass':'none'};const af=a.slice(pi+1).filter(r=>r.result==='FAIL');if(!af.length)return{sn,status:'done',id:a[pi].id};
+  const info={pass:a[pi].start||'',after:af.map(r=>r.start||'')};return inc.has(sn)?{sn,status:'done',id:a[pi].id,manual:true,...info}:{sn,status:'failAfter',...info}});
  const extraRange=[],extraAlpha=[];for(const k of by.keys()){if(want.has(k)||!k.startsWith(pre))continue;if(/^\d+$/.test(k.slice(pre.length)))extraRange.push(k);else extraAlpha.push(k)}
  const done=units.filter(u=>u.status==='done'),runs=done.map(u=>S.runs.get(u.id));
  const macN=s=>String(s||'').trim().toUpperCase(),macMap=new Map();for(const r of all){const mc=macN(r.body&&r.body.mac);if(!mc||mc==='N/A')continue;if(!macMap.has(mc))macMap.set(mc,new Set());macMap.get(mc).add(r.serial)}
  const macDup=[],seenM=new Set();for(const r of runs){const mc=macN(r.body&&r.body.mac),s=macMap.get(mc);if(s&&s.size>1&&!seenM.has(mc)){seenM.add(mc);const inR=runs.filter(x=>macN(x.body&&x.body.mac)===mc).map(x=>x.serial);macDup.push({mac:r.body.mac,sns:inR,others:[...s].filter(x=>!inR.includes(x)).sort()})}}
  const sg=sizeGroups(all),sizeFlags=runs.filter(r=>sg.flags.has(r.id)).map(r=>{const f=sg.flags.get(r.id);return{sn:r.serial,id:r.id,size:r.fileSize,avg:f.avg,d:f.d}});
+ const dm=new Map();if(!IS_FT)for(const r of runs){const k=r.durationH==null?'（LOG 未記錄）':fmt(r.durationH,1)+' hr';if(!dm.has(k))dm.set(k,[]);dm.get(k).push(r.serial)}const durMix=dm.size>1?[...dm.entries()].sort((a,b)=>b[1].length-a[1].length):[];
  const vc=new Map();for(const r of runs){const v=verOf(r);vc.set(v,(vc.get(v)||0)+1)}const ts=runs.map(r=>r.start).filter(Boolean).sort();
- return{p:{no:String(p.no).trim(),qty,start,st,wm:!!p.wm,wmText:String(p.wmText||'')},first:sns[0],last:sns[sns.length-1],units,done:done.length,extraRange:extraRange.sort(),extraAlpha:extraAlpha.sort(),macDup,sizeFlags,tol:sg.tol,versions:[...vc.entries()].sort((a,b)=>b[1]-a[1]),skus:[...new Set(runs.map(r=>r.body.sku).filter(Boolean))].sort(),period:ts.length?[ts[0],ts[ts.length-1]]:null}}
+ return{durMix,p:{no:String(p.no).trim(),qty,start,st,wm:!!p.wm,wmText:String(p.wmText||''),inc:[...inc]},first:sns[0],last:sns[sns.length-1],units,done:done.length,extraRange:extraRange.sort(),extraAlpha:extraAlpha.sort(),macDup,sizeFlags,tol:sg.tol,versions:[...vc.entries()].sort((a,b)=>b[1]-a[1]),skus:[...new Set(runs.map(r=>r.body.sku).filter(Boolean))].sort(),period:ts.length?[ts[0],ts[ts.length-1]]:null}}
 function viewWo(){const lk=!!LK,R=lk?LK.wo:(()=>{const p=woParams();return p.no||p.start?woBuild(p):null})(),p=lk&&R?R.p:woParams(),dis=lk?'disabled':'';
  const kv2=(k,v)=>`<div><b>${esc(k)}</b>${v==null||v===''?'<span class="hint">—</span>':esc(v)}</div>`;
  const form=`<section class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">工單完成報告</h2>${lk?'<span class="pill flag">唯讀檢視</span>':''}</div>
@@ -1067,8 +1071,10 @@ function viewWo(){const lk=!!LK,R=lk?LK.wo:(()=>{const p=woParams();return p.no|
  <label class="chk hint"><input type="checkbox" id="woWm" ${p.wm?'checked':''} ${dis}> 浮水印</label><label class="hint">浮水印文字 <input type="text" id="woWmT" value="${esc(p.wmText||'')}" style="width:140px" ${dis}></label></div></section>`;
  if(!R)return form+'<div class="panel empty">請輸入工單號碼、工單數量與起始序號。</div>';
  if(R.err)return form+`<div class="panel empty red">${esc(R.err)}</div>`;
- const miss=R.units.filter(u=>u.status!=='done'),chk=[];
- if(miss.length)chk.push(['fail',`未完成 ${miss.length} 台`,miss.map(u=>`${esc(u.sn)}（${WO_TXT[u.status]}）`).join('、')]);
+ const miss=R.units.filter(u=>u.status!=='done'),chk=[],fa=R.units.filter(u=>u.status==='failAfter'||u.manual),other=miss.filter(u=>u.status!=='failAfter');
+ if(fa.length)chk.push(['fail',`最後一筆 PASS 之後有 FAIL：${fa.length} 台（已勾選列入 ${fa.filter(u=>u.manual).length} 台）`,`<div style="margin:4px 0">勾選的機台將以最後一筆 PASS 列入完成台數與逐台明細，報告註記「${MANUAL_NOTE}」；未勾選者列為未完成。</div><table style="width:auto"><thead><tr><th><label class="chk"><input type="checkbox" id="woIncAll" ${fa.every(u=>u.manual)?'checked':''} ${lk?'disabled':''}> 全選</label></th><th>序號</th><th>最後一筆 PASS 開始</th><th>其後 FAIL 開始</th></tr></thead><tbody>${fa.map(u=>`<tr><td><input type="checkbox" data-woinc="${esc(u.sn)}" ${u.manual?'checked':''} ${lk?'disabled':''}></td><td>${esc(u.sn)}</td><td>${esc(u.pass||'')}</td><td class="red">${esc((u.after||[]).join('、'))}</td></tr>`).join('')}</tbody></table>`]);
+ if(other.length)chk.push(['fail',`未完成 ${other.length} 台`,other.map(u=>`${esc(u.sn)}（${WO_TXT[u.status]}）`).join('、')]);
+ if(R.durMix&&R.durMix.length)chk.push(['flag',`測試時間不一致（取至小數一位比較）`,R.durMix.map(([v,a])=>`${esc(v)}：${a.length} 台（${esc(a.join('、'))}）`).join('<br>')]);
  if(R.macDup.length)chk.push(['fail',`MAC 重複 ${R.macDup.length} 組（本工單 ${R.macDup.reduce((a,x)=>a+x.sns.length,0)} 台）`,R.macDup.map(x=>`MAC ${esc(x.mac)}：本工單 ${esc(x.sns.join('、'))}${x.others.length?`；其他序號 ${esc(x.others.join('、'))}`:''}`).join('<br>')]);
  if(R.sizeFlags.length)chk.push(['fail',`LOG 大小超出 ±${R.tol}% ${R.sizeFlags.length} 台`,R.sizeFlags.map(x=>`${esc(x.sn)}：${kbTxt(x.size)}，組平均 ${kbTxt(x.avg)}（${x.d>0?'+':''}${fmt(x.d,1)}%）`).join('<br>')]);
  if(R.versions.length>1)chk.push(['flag',`測試程式版本 ${R.versions.length} 種`,R.versions.map(([v,n])=>`${esc(v)}：${n} 台`).join('、')]);
@@ -1079,10 +1085,10 @@ function viewWo(){const lk=!!LK,R=lk?LK.wo:(()=>{const p=woParams();return p.no|
  <div class="row" style="gap:8px;margin-top:10px"><button class="btn primary" data-wo="print">列印報告 / 另存 PDF</button><button class="btn" data-wo="csv">匯出明細 CSV</button>${lk?'':'<button class="btn" data-wo="html">匯出 HTML 檢視檔</button>'}</div>
  <div class="hint" style="margin-top:6px">${lk?`報告產生時間：${esc(R.generatedAt||'')}`:'A4 報告於新視窗開啟，請以瀏覽器列印功能另存為 PDF。HTML 檢視檔包含本程式與本報告各台的 PASS LOG，開啟後僅能查詢與檢視，無法新增、移除或改判 LOG。'}</div></section>`;
  const ck=`<section class="panel"><h2>${lk?'產生時檢查結果':'產生前檢查'}</h2>${chk.length?chk.map(([l,t,b])=>`<div style="margin:8px 0"><span class="pill ${l}">${esc(t)}</span><div class="hint" style="margin-top:4px;line-height:1.7">${b}</div></div>`).join(''):'<div class="hint">全部符合：無未完成序號、無 MAC 重複、無 LOG 大小異常。</div>'}<div class="hint" style="margin-top:6px">台數不足時仍可產生報告；報告將標示「未完成」並列出未完成序號。</div></section>`;
- const tb=`<section class="panel"><h2>逐台明細（${R.units.length} 台）</h2><div class="tablewrap"><table><thead><tr><th class="num">項次</th><th>序號</th><th>狀態</th><th>SKU</th>${IS_FT?'<th>MAC</th>':''}<th>PASS 開始</th><th>測試時間</th><th>測試程式版本</th><th>LOG 檔名</th><th class="num">大小</th></tr></thead><tbody>${R.units.map((u,i)=>{const r=u.id&&S.runs.get(u.id);return r?`<tr class="click" data-run="${esc(r.id)}"><td class="num">${i+1}</td><td>${esc(u.sn)}</td><td>${pill('PASS')}</td><td>${esc(r.body.sku||'')}</td>${IS_FT?`<td>${esc(r.body.mac||'')}</td>`:''}<td>${esc(r.start||'')}</td><td>${esc(durTxt(r))}</td><td>${esc(verOf(r))}</td><td class="hint"><a href="#" class="loglink" data-log="${esc(r.id)}">${esc(baseName(r.fileName))}</a></td><td class="num">${kbTxt(r.fileSize)}</td></tr>`:`<tr class="alarm"><td class="num">${i+1}</td><td>${esc(u.sn)}</td><td class="red" colspan="${IS_FT?8:7}">${esc(WO_TXT[u.status]||'')}</td></tr>`}).join('')}</tbody></table></div></section>`;
+ const tb=`<section class="panel"><h2>逐台明細（${R.units.length} 台）</h2><div class="tablewrap"><table><thead><tr><th class="num">項次</th><th>序號</th><th>狀態</th><th>SKU</th>${IS_FT?'<th>MAC</th>':''}<th>PASS 開始</th><th>測試時間</th><th>測試程式版本</th><th>LOG 檔名</th><th class="num">大小</th></tr></thead><tbody>${R.units.map((u,i)=>{const r=u.id&&S.runs.get(u.id);return r?`<tr class="click" data-run="${esc(r.id)}"><td class="num">${i+1}</td><td>${esc(u.sn)}</td><td>${pill('PASS')}</td><td>${esc(r.body.sku||'')}</td>${IS_FT?`<td>${esc(r.body.mac||'')}</td>`:''}<td>${esc(r.start||'')}</td><td>${esc(durTxt(r))}</td><td>${esc(verOf(r))}</td><td class="hint"><a href="#" class="loglink" data-log="${esc(r.id)}">${esc(baseName(r.fileName))}</a>${u.manual?`<div class="hint">${MANUAL_NOTE}</div>`:''}</td><td class="num">${kbTxt(r.fileSize)}</td></tr>`:`<tr class="alarm"><td class="num">${i+1}</td><td>${esc(u.sn)}</td><td class="red" colspan="${IS_FT?8:7}">${esc(WO_TXT[u.status]||'')}</td></tr>`}).join('')}</tbody></table></div></section>`;
  return form+sum+ck+tb}
 function wmBg(t){const s=`<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260"><text x="210" y="130" fill="#000" fill-opacity="0.09" font-size="30" font-family="Microsoft JhengHei,sans-serif" text-anchor="middle" dominant-baseline="middle" transform="rotate(-30 210 130)">${esc(t)}</text></svg>`;return`url('data:image/svg+xml;charset=utf-8,${encodeURIComponent(s).replace(/'/g,'%27')}')`}
-function woReportHtml(R){const runs=R.units.filter(u=>u.id).map(u=>S.runs.get(u.id)).filter(Boolean),miss=R.units.filter(u=>u.status!=='done'),done=R.done===R.p.qty,e=esc;
+function woReportHtml(R){const mset=new Set(R.units.filter(u=>u.manual).map(u=>u.id)),anyM=mset.size>0,runs=R.units.filter(u=>u.id).map(u=>S.runs.get(u.id)).filter(Boolean),miss=R.units.filter(u=>u.status!=='done'),done=R.done===R.p.qty,e=esc;
  const wm=R.p.wm&&R.p.wmText.trim()?`<div class="wm" style="background-image:${wmBg(R.p.wmText.trim())}"></div>`:'';
  const row=(a,b,c,d)=>`<tr><th>${a}</th><td>${b}</td><th>${c}</th><td>${d}</td></tr>`;
  return`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><title>工單完成測試報告 ${e(R.p.no)} ${e(R.p.st)}</title><style>
@@ -1105,17 +1111,17 @@ table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:2p
 <h1>NCS-K104 工單完成測試報告</h1><div class="subt">${e(stLabel(R.p.st))} 站</div>
 <table class="meta">${row('工單號碼',e(R.p.no),'測試站別',e(stLabel(R.p.st)))}${row('產品',PRODUCT,'SKU',e(R.skus.join(' / ')||'—'))}${row('工單數量',R.p.qty+' 台','序號範圍',`${e(R.first)} ～ ${e(R.last)}`)}${row('完成台數',R.done+' 台','完成率',fmt(R.done/R.p.qty*100,1)+'%')}${row('報告狀態',`<span class="st ${done?'ok':'ng'}">${done?'完成':'未完成'}</span>`,'測試期間',R.period?`${e(R.period[0])} ～ ${e(R.period[1])}`:'—')}${row('測試程式版本',e(R.versions.map(([v,n])=>`${v}（${n} 台）`).join('、')||'—'),'報告產生時間',e(R.generatedAt||''))}</table>
 ${miss.length?`<h2>未完成序號（${miss.length} 台）</h2><table class="dt"><thead><tr><th style="width:12mm">項次</th><th>序號</th><th>說明</th></tr></thead><tbody>${miss.map((u,i)=>`<tr><td class="n">${i+1}</td><td>${e(u.sn)}</td><td>${e(WO_RPT[u.status]||'')}</td></tr>`).join('')}</tbody></table>`:''}
-<h2>逐台明細（${runs.length} 台）</h2><table class="dt"><thead><tr><th style="width:10mm">項次</th><th>序號</th><th>SKU</th>${IS_FT?'<th>MAC</th>':''}<th>PASS 開始時間</th><th>測試時間</th><th>程式版本</th><th>LOG 檔名</th><th>大小</th></tr></thead><tbody>
-${runs.map((r,i)=>`<tr><td class="n">${i+1}</td><td class="k">${e(r.serial)}</td><td class="k">${e(r.body.sku||'')}</td>${IS_FT?`<td>${e(r.body.mac||'')}</td>`:''}<td>${e(r.start||'')}</td><td class="n">${e(durTxt(r))}</td><td>${e(verOf(r))}</td><td>${e(baseName(r.fileName))}</td><td class="n">${e(kbTxt(r.fileSize))}</td></tr>`).join('')||`<tr><td colspan="${IS_FT?9:8}">無</td></tr>`}</tbody></table>
-<div class="note">各欄位取自各台於本站最後一筆 PASS LOG 的明文內容；時間為 LOG 原文（測試當下當地時間）。本報告由 NCS-K104 測試採集分析工具 v${APPV} 產生。</div>
+<h2>逐台明細（${runs.length} 台）</h2><table class="dt"><thead><tr><th style="width:10mm">項次</th><th>序號</th><th>SKU</th>${IS_FT?'<th>MAC</th>':''}<th>PASS 開始時間</th><th>${IS_FT?'測試時間':'測試時間（hr）'}</th><th>程式版本</th><th>LOG 檔名</th><th>大小</th>${anyM?'<th>備註</th>':''}</tr></thead><tbody>
+${runs.map((r,i)=>`<tr><td class="n">${i+1}</td><td class="k">${e(r.serial)}</td><td class="k">${e(r.body.sku||'')}</td>${IS_FT?`<td>${e(r.body.mac||'')}</td>`:''}<td>${e(r.start||'')}</td><td class="n">${e(durRpt(r))}</td><td>${e(verOf(r))}</td><td>${e(baseName(r.fileName))}</td><td class="n">${e(kbTxt(r.fileSize))}</td>${anyM?`<td>${mset.has(r.id)?MANUAL_NOTE:''}</td>`:''}</tr>`).join('')||`<tr><td colspan="${IS_FT?9:8}">無</td></tr>`}</tbody></table>
+<div class="note">各欄位取自各台於本站最後一筆 PASS LOG 的明文內容；時間為 LOG 原文（測試當下當地時間）${IS_FT?'':'；測試時間取至小數一位，精確值見 CSV 明細'}。本報告由 NCS-K104 測試採集分析工具 v${APPV} 產生。</div>
 <table class="sign"><thead><tr><th>製表</th><th>審核</th><th>日期</th></tr></thead><tbody><tr><td></td><td></td><td></td></tr></tbody></table>
 </div></body></html>`}
 const nowTxt=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
 function woCurrent(){if(LK)return LK.wo;const R=woBuild(woParams());if(R.err){alert(R.err);return null}R.generatedAt=nowTxt();return R}
 function woPrint(R){const html=woReportHtml(R),w=window.open('','_blank');if(!w){download(`wo_${fnSafe(R.p.no)}_${R.p.st}_report.html`,html,'text/html;charset=utf-8');alert('瀏覽器阻擋了新視窗，已改為下載報告 HTML；開啟該檔案後可列印另存 PDF。');return}
  w.document.open();w.document.write(html);w.document.close();w.focus();setTimeout(()=>{try{w.print()}catch{}},500)}
-function woCsv(R){const rows=[['工單號碼','站別','項次','序號','狀態','SKU',...(IS_FT?['MAC']:[]),'PASS 開始時間','PASS 結束時間','測試時間','測試程式版本','LOG 檔名','檔案大小（bytes）']];
- R.units.forEach((u,i)=>{const r=u.id&&S.runs.get(u.id);rows.push([R.p.no,stLabel(R.p.st),i+1,u.sn,r?'完成':'未完成（'+(WO_RPT[u.status]||'')+'）',r?r.body.sku||'':'',...(IS_FT?[r?r.body.mac||'':'']:[]),r?r.start||'':'',r?r.end||'':'',r?durTxt(r):'',r?verOf(r):'',r?baseName(r.fileName):'',r&&Number.isFinite(r.fileSize)?r.fileSize:''])});
+function woCsv(R){const rows=[['工單號碼','站別','項次','序號','狀態','SKU',...(IS_FT?['MAC']:[]),'PASS 開始時間','PASS 結束時間','測試時間',...(IS_FT?[]:['測試時間（秒，結束 − 開始）']),'測試程式版本','LOG 檔名','檔案大小（bytes）','備註']];
+ R.units.forEach((u,i)=>{const r=u.id&&S.runs.get(u.id);rows.push([R.p.no,stLabel(R.p.st),i+1,u.sn,r?'完成':'未完成（'+(WO_RPT[u.status]||'')+'）',r?r.body.sku||'':'',...(IS_FT?[r?r.body.mac||'':'']:[]),r?r.start||'':'',r?r.end||'':'',r?durTxt(r):'',...(IS_FT?[]:[r&&r.durationH!=null?Math.round(r.durationH*3600):'']),r?verOf(r):'',r?baseName(r.fileName):'',r&&Number.isFinite(r.fileSize)?r.fileSize:'',u.manual?MANUAL_NOTE:''])});
  download(`wo_${fnSafe(R.p.no)}_${R.p.st}_detail.csv`,toCsv(rows),'text/csv;charset=utf-8')}
 function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 async function gz(str){const st=new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'));return b64(await new Response(st).arrayBuffer())}
@@ -1133,8 +1139,9 @@ async function woExportHtml(R){const ids=R.units.filter(u=>u.id).map(u=>u.id),ru
  download(`wo_${fnSafe(R.p.no)}_${R.p.st}_viewer.html`,html,'text/html;charset=utf-8');$('#filemsg').textContent=`已產生 HTML 檢視檔：PASS LOG ${runs.length} 筆${miss?`（其中 ${miss} 筆未附原始檔）`:''}，檔案大小約 ${fmt(html.length/1048576,1)} MB。`}
 view.addEventListener('change',e=>{const t=e.target;if(LK)return;
  if(t.id==='sizeTol'){const v=parseFloat(t.value);if(Number.isFinite(v)&&v>0&&v<100){S.settings.sizeTol=v;saveSettings()}render();return}
+ if(t.dataset.woinc!=null||t.id==='woIncAll'){const p=woParams(),set=new Set(p.inc);if(t.id==='woIncAll'){const R=woBuild(p);const fa=R.err?[]:R.units.filter(u=>u.status==='failAfter'||u.manual).map(u=>u.sn);for(const sn of fa){if(t.checked)set.add(sn);else set.delete(sn)}}else{if(t.checked)set.add(t.dataset.woinc);else set.delete(t.dataset.woinc)}p.inc=[...set];S.settings.wo=p;saveSettings();render();return}
  const map={woNo:'no',woQtyR:'qty',woStart:'start',woSt:'st',woWm:'wm',woWmT:'wmText'};const k=map[t.id];if(!k)return;
- const p=woParams();p[k]=t.type==='checkbox'?t.checked:k==='qty'?(parseInt(t.value,10)||null):k==='start'?t.value.trim().toUpperCase():t.value;S.settings.wo=p;saveSettings();render()});
+ const p=woParams();p[k]=t.type==='checkbox'?t.checked:k==='qty'?(parseInt(t.value,10)||null):k==='start'?t.value.trim().toUpperCase():t.value;if(['no','start','st'].includes(k))p.inc=[];S.settings.wo=p;saveSettings();render()});
 view.addEventListener('click',e=>{const b=e.target.closest('[data-wo]');if(!b)return;e.stopPropagation();const R=woCurrent();if(!R)return;const v=b.dataset.wo;if(v==='print')woPrint(R);else if(v==='csv')woCsv(R);else if(v==='html'&&!LK)woExportHtml(R).catch(err=>{$('#filemsg').textContent='產生 HTML 檢視檔失敗：'+(err&&err.message||err)})},true);
 /* --- 唯讀檢視檔 --- */
 function lkUi(ok){document.body.classList.add('locked');['drop','bFiles','bFolder','bDbImport','bDbExport','bClear','hDb'].forEach(id=>{const el=$('#'+id);if(el)el.hidden=true});const pl=$('#persist');if(pl&&pl.closest('label'))pl.closest('label').hidden=true;
